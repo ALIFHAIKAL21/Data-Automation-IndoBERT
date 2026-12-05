@@ -141,20 +141,19 @@ Seluruh kurva di bawah direproduksi langsung dari file `trainer_state.json` di `
 #### 3.1 Evaluasi Kuantitatif Validasi (Confusion Matrix)
 Matriks konfusi dihasilkan oleh [`evaluate_and_plot.py`](evaluate_and_plot.py) pada partisi validasi terisolasi (`200` dokumen NER; `2,955` pasangan SPC dengan `TP=1,000`, `TN=1,954`, `FP=1`, `FN=0`, `F1 Macro = 99.96%`):
 
-<table>
-  <tr>
-    <td align="center" width="52%">
-      <img src="confusion_matrix_ner.png" alt="Confusion Matrix NER Proper Split" width="460" />
-      <br />
-      <sub><b>NER Token-Level (<code>indobert_NER_proper_split</code>):</b> Konsentrasi tinggi di diagonal utama (hanya 6 token minoritas meleset pada <code>B-LOAD_DATE</code>).</sub>
-    </td>
-    <td align="center" width="48%">
-      <img src="confusion_matrix_spc.png" alt="Confusion Matrix SPC Proper Split" width="420" />
-      <br />
-      <sub><b>SPC Pair-Level (<code>indobert_spc_proper_split</code>):</b> 1,000 TP · 1,954 TN · 1 FP · 0 FN pada 2,955 pasangan validasi.</sub>
-    </td>
-  </tr>
-</table>
+- **NER Token-Level (`indobert_NER_proper_split`):** Konsentrasi tinggi di diagonal utama (hanya 6 token minoritas meleset pada `B-LOAD_DATE`).
+
+<div align="center">
+  <img src="confusion_matrix_ner.png" alt="Confusion Matrix NER Proper Split" width="880" />
+</div>
+
+<br />
+
+- **SPC Pair-Level (`indobert_spc_proper_split`):** `1,000` TP · `1,954` TN · `1` FP · `0` FN pada `2,955` pasangan validasi.
+
+<div align="center">
+  <img src="confusion_matrix_spc.png" alt="Confusion Matrix SPC Proper Split" width="720" />
+</div>
 
 #### 3.2 Uji Stres Out-of-Distribution & Error Analysis
 Pengujian lanjutan pada skenario informal di luar distribusi ([`test_ner_august.py`](test_ner_august.py), [`test_spc_positive.py`](test_spc_positive.py)) dan analisis kegagalan naskah menunjukkan tiga batasan penting:
