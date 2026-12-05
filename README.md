@@ -2,9 +2,9 @@
 
 # Automasi Ekstraksi & Rekonsiliasi Order Armada Logistik dengan Dual IndoBERT
 
-**Mengubah Chat WhatsApp Pemesanan Truk & Daftar Sopir Susulan Menjadi Data Pengiriman Terstruktur Siap Ekspor Excel**
+**Sistem NLP End-to-End untuk Mengubah Chat WhatsApp Order Truk & Pesan Susulan Tidak Terstruktur Menjadi Data Pengiriman Siap Ekspor Excel**
 
-<sub>Two-Stage Fine-Tuned Transformer Pipeline (`IndoBERT-Base-Uncased` NER + `IndoBERT-Base-p2` Sequence Pair Classification) with Split-Before-Augmentation & Deterministic Business Rules</sub>
+<sub>Two-Stage Supervised Deep Learning (`IndoBERT NER` + `IndoBERT Cross-Encoder`) · Split-Before-Augmentation · Hybrid Rule Guard · Streamlit UI</sub>
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-FP16%20Training-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)
@@ -14,19 +14,23 @@
 
 </div>
 
-Di operasional ekspedisi logistik, pemesanan armada truk dikirim lewat chat WhatsApp tidak terstruktur dan penuh *typo* — pesan awal biasanya berisi permintaan rute, jadwal muat, tipe & kuota unit (misal `5 UNIT`), sementara daftar **Driver, Nopol/Plat, dan No. HP** dikirim menyusul di chat terpisah.
+### Ringkasan Proyek
 
-Proyek ini membangun pipeline **Intelligent Document Processing (IDP)** berbasis **Supervised Deep Learning** (*bukan LLM wrapper dan bukan pure regex*) untuk mengekstrak order armada mentah tersebut sekaligus mencocokkan pesan susulan ke order induknya hingga siap ekspor ke Excel:
+Di operasional ekspedisi logistik, pemesanan armada truk masih dikirim lewat chat WhatsApp berformat bebas, penuh *typo*, dan **terpecah ke dalam beberapa pesan**: pesan awal hanya memuat kebutuhan rute, tanggal muat, tipe, serta kuota unit *(misal `5 UNIT`)*, sedangkan daftar **Driver, Nopol/Plat, dan No. HP** dikirim menyusul di chat terpisah.
 
-1. **Stage 1 — `indolem/indobert-base-uncased` (NER / Token Classification):** Mengekstraksi 10 atribut inti order (`RO_DATE`, `LOAD_DATE`, `TIME`, `UNIT_QTY`, `UNIT_TYPE`, `ORIGIN`, `DESTINATION`, `DRIVER`, `PLATE`, `PHONE`) dalam skema **20 tag BIO**.
-2. **Stage 2 — `indobenchmark/indobert-base-p2` (SPC / Cross-Encoder):** Mengklasifikasikan pasangan `(Order State, Incoming Chat)` menjadi `MATCH` atau `NO_MATCH` untuk mencocokkan revisi/susulan ke order induk eksisting.
-3. **Anti-Leakage Data Engineering:** Memisahkan `train` dan `validation` di tingkat blok mentah **sebelum augmentasi** (`80:20`, `seed=42`) sehingga *cross-split leakage* tereliminasi (`0%` overlap).
-4. **Hybrid Post-Processing & Rule Guard:** Menggabungkan rekonstruksi subword WordPiece (`##`), *multi-unit chunking*, *confidence thresholding*, dan aturan konflik bisnis sebelum data disimpan ke database atau Excel.
+Proyek ini mengotomatisasi alur tersebut melalui pipeline **Supervised Deep Learning** *two-stage* (**bukan LLM wrapper dan bukan pure regex**) mulai dari rekayasa dataset hingga antarmuka kerja **Streamlit + ekspor `.xlsx`**:
+
+| Pilar Sistem | Implementasi Inti | Peran dalam Pipeline |
+| :--- | :--- | :--- |
+| **1. Ekstraksi Entitas (NER)** | `indolem/indobert-base-uncased` (**20 tag BIO**) | Mengekstraksi 10 atribut (`RO_DATE`, `LOAD_DATE`, `TIME`, `UNIT_QTY`, `UNIT_TYPE`, `ORIGIN`, `DESTINATION`, `DRIVER`, `PLATE`, `PHONE`) dan mengekspansi kuota unit menjadi baris tabel terstruktur. |
+| **2. Rekonsiliasi Susulan (SPC)** | `indobenchmark/indobert-base-p2` (**Cross-Encoder**) | Mengklasifikasikan pasangan `(Order Induk, Pesan Susulan)` menjadi `MATCH` / `NO_MATCH` untuk menggabungkan driver susulan ke order yang tepat. |
+| **3. Anti-Leakage Data Engineering** | **Split-Before-Augmentation** (`80:20`, `seed=42`) | Memisahkan `train` (`800` NER / `11,875` SPC) dan `validation` (`200` NER / `2,955` SPC) sejak blok mentah sehingga **0% overlap** antar-partisi. |
+| **4. Hybrid Rule Guard & Output** | Rekonstruksi WordPiece `##`, Gate `0.85/0.50/0.20`, Streamlit | Menangani subword terpotong, mencegah duplikat driver/konflik tanggal muat, lalu menyajikan pratinjau database & unduhan `.xlsx`. |
 
 > [!NOTE]
-> **Status Proyek: Proof of Concept (PoC) — Riset & Implementasi End-to-End**
+> **Hasil Validasi & Kejujuran Evaluasi *(Proof of Concept)***
 >
-> Seluruh angka dan grafik empiris di dokumentasi ini direproduksi langsung dari dataset JSON split dan log pelatihan aktual (`trainer_state.json`). Metrik tinggi (`F1 > 99.8%`) mencerminkan performa pada validasi sintetis terisolasi (*bounded variance*); analisis kegagalan *out-of-distribution* pada teks liar dibahas terbuka di [Bagian 3](#3-pengujian-error-analysis--prototipe-sistem).
+> Pada validasi terisolasi, **NER** mencapai **`F1 99.88%`** (`val loss 0.0012`) dan **SPC** mencapai **`F1 99.95%`** (`TP=1,000 · TN=1,954 · FP=1 · FN=0`, `val loss 0.0032`). Seluruh angka dan grafik di repo ini direproduksi langsung dari JSON split dan `trainer_state.json`; performa tersebut mencerminkan konvergensi pada distribusi sintetis (*bounded variance*), sedangkan uji batas *out-of-distribution* pada teks liar dibahas terbuka di [Bagian 3](#3-pengujian-error-analysis--prototipe-sistem).
 
 ---
 
