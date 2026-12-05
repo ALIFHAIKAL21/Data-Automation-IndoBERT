@@ -20,19 +20,20 @@ SPC_MODEL_DIR = "models/indobert_spc_proper_split/final_model"
 
 def plot_confusion_matrix(y_true, y_pred, labels, title, save_path):
     cm = confusion_matrix(y_true, y_pred, labels=labels)
-    fig, ax = plt.subplots(figsize=(10, 8))
+    fig, ax = plt.subplots(figsize=(11.5, 9))
     cax = ax.matshow(cm, cmap=plt.cm.Blues)
-    fig.colorbar(cax)
+    fig.colorbar(cax, shrink=0.85)
     
     ax.set_xticks(np.arange(len(labels)))
     ax.set_yticks(np.arange(len(labels)))
-    ax.set_xticklabels(labels, rotation=45, ha='right')
-    ax.set_yticklabels(labels)
+    ax.set_xticklabels(labels, rotation=45, ha='right', fontsize=9)
+    ax.set_yticklabels(labels, fontsize=9)
     ax.xaxis.set_ticks_position('bottom')
     
+    cell_fs = 7.5 if len(labels) > 10 else 11
     for i in range(len(labels)):
         for j in range(len(labels)):
-            ax.text(j, i, str(cm[i, j]), va='center', ha='center', 
+            ax.text(j, i, str(cm[i, j]), va='center', ha='center', fontsize=cell_fs,
                     color="white" if cm[i, j] > cm.max()/2 else "black")
             
     plt.title(title, pad=20)
