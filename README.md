@@ -1,8 +1,8 @@
 <div align="center">
 
-# LOGISTICS IDP — DUAL INDOBERT PIPELINE
+# Automasi Ekstraksi & Rekonsiliasi Order Armada Logistik dengan Dual IndoBERT
 
-**End-to-End Indonesian NLP System for Informal WhatsApp Logistics Order Extraction & Follow-Up Reconciliation**
+**Mengubah Chat WhatsApp Pemesanan Truk & Daftar Sopir Susulan Menjadi Data Pengiriman Terstruktur Siap Ekspor Excel**
 
 <sub>Two-Stage Fine-Tuned Transformer Pipeline (`IndoBERT-Base-Uncased` NER + `IndoBERT-Base-p2` Sequence Pair Classification) with Split-Before-Augmentation & Deterministic Business Rules</sub>
 
@@ -14,7 +14,9 @@
 
 </div>
 
-Proyek ini membangun pipeline **Intelligent Document Processing (IDP)** berbasis **Supervised Deep Learning** (*bukan LLM wrapper dan bukan pure regex*) untuk mengotomatisasi ekstraksi pesan order armada logistik di WhatsApp yang penuh *typo* dan format bebas, sekaligus merekonsiliasi pesan susulan ke order induknya:
+Di operasional ekspedisi logistik, pemesanan armada truk dikirim lewat chat WhatsApp tidak terstruktur dan penuh *typo* — pesan awal biasanya berisi permintaan rute, jadwal muat, tipe & kuota unit (misal `5 UNIT`), sementara daftar **Driver, Nopol/Plat, dan No. HP** dikirim menyusul di chat terpisah.
+
+Proyek ini membangun pipeline **Intelligent Document Processing (IDP)** berbasis **Supervised Deep Learning** (*bukan LLM wrapper dan bukan pure regex*) untuk mengekstrak order armada mentah tersebut sekaligus mencocokkan pesan susulan ke order induknya hingga siap ekspor ke Excel:
 
 1. **Stage 1 — `indolem/indobert-base-uncased` (NER / Token Classification):** Mengekstraksi 10 atribut inti order (`RO_DATE`, `LOAD_DATE`, `TIME`, `UNIT_QTY`, `UNIT_TYPE`, `ORIGIN`, `DESTINATION`, `DRIVER`, `PLATE`, `PHONE`) dalam skema **20 tag BIO**.
 2. **Stage 2 — `indobenchmark/indobert-base-p2` (SPC / Cross-Encoder):** Mengklasifikasikan pasangan `(Order State, Incoming Chat)` menjadi `MATCH` atau `NO_MATCH` untuk mencocokkan revisi/susulan ke order induk eksisting.
