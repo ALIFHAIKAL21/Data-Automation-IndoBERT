@@ -16,9 +16,9 @@
 
 ### Ringkasan Proyek
 
-Di operasional ekspedisi logistik, pemesanan armada truk masih dikirim lewat chat WhatsApp berformat bebas, penuh *typo*, dan **terpecah ke dalam beberapa pesan**: pesan awal hanya memuat kebutuhan rute, tanggal muat, tipe, serta kuota unit *(misal `5 UNIT`)*, sedangkan daftar **Driver, Nopol/Plat, dan No. HP** dikirim menyusul di chat terpisah.
+Proyek ini membangun sistem **NLP end-to-end** berbasis **Supervised Deep Learning** (*fine-tuned Transformer*, bukan *LLM wrapper* dan bukan *pure regex*) untuk mengotomasi **Named Entity Recognition (NER)** dan **Sequence Pair Classification (SPC)** pada pesan order armada truk WhatsApp yang tidak terstruktur, penuh *typo*, dan terpisah antara pesan permintaan unit awal dengan daftar sopir susulan.
 
-Proyek ini mengotomatisasi alur tersebut melalui pipeline **Supervised Deep Learning** *two-stage* (**bukan LLM wrapper dan bukan pure regex**) mulai dari rekayasa dataset hingga antarmuka kerja **Streamlit + ekspor `.xlsx`**:
+Seluruh siklus *Machine Learning engineering* diterapkan dari hulu ke hilir — mencakup **Split-Before-Augmentation** anti-*leakage*, *weak-supervision BIO tagging*, *hard-negative pair mining*, *fine-tuning* **Dual IndoBERT (`FP16`)**, seleksi *checkpoint*, analisis *out-of-distribution*, hingga *hybrid rule guard* untuk inferensi di **Streamlit + ekspor `.xlsx`**:
 
 | Pilar Sistem | Implementasi Inti | Peran dalam Pipeline |
 | :--- | :--- | :--- |
