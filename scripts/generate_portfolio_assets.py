@@ -1,13 +1,10 @@
 """
-Generate publication-grade ML portfolio diagrams and empirical charts.
+Generate clean, high-resolution ML portfolio diagrams and empirical charts.
 
 - Flowcharts & system demos are rendered via headless Chrome (HTML/CSS + SVG
-  orthogonal connectors + crisp monochrome icons) at 3x scale, matching the
-  user's clean academic diagram style (deep navy headers, sharp black borders,
-  dashed grouping containers, orthogonal 90-degree stepped connectors).
+  orthogonal connectors + crisp monochrome icons) at 3x scale.
 - Empirical distribution & training charts are rendered in Matplotlib using
-  Scopus/IEEE academic styling (Times New Roman/Georgia serif, full black
-  borders, inward ticks) directly from actual split JSONs & trainer_state.json.
+  Scopus/IEEE academic serif styling directly from split JSONs & trainer_state.json.
 
 Outputs (saved under gambar/):
   1. flowchart_end_to_end.png
@@ -47,7 +44,7 @@ CHROME_CANDIDATES = [
     Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
 ]
 
-# Crisp monochrome Lucide-style SVG icons (16x16 viewBox 0 0 24 24)
+# Crisp monochrome Lucide-style SVG icons
 ICONS = {
     "database": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>',
     "tag": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg>',
@@ -83,16 +80,24 @@ body {
   background: #ffffff;
   margin: 0 auto;
 }
+.chart-title {
+  text-align: center;
+  font-family: "Georgia", "Times New Roman", serif;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0F172A;
+  margin-bottom: 20px;
+}
 .group-box {
   position: relative;
   border: 1.5px dashed #334155;
   border-radius: 10px;
-  padding: 24px 24px 22px 24px;
+  padding: 26px 26px 22px 26px;
   background: transparent;
 }
 .group-tag {
   position: absolute;
-  top: -11px;
+  top: -10px;
   left: 20px;
   background: #ffffff;
   padding: 0 10px;
@@ -115,7 +120,7 @@ body {
 .card-hdr {
   background: #16365D;
   color: #ffffff;
-  padding: 8px 14px;
+  padding: 9px 14px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -136,9 +141,9 @@ body {
   background: #334155;
 }
 .card-body {
-  padding: 13px 16px;
-  font-size: 13.2px;
-  line-height: 1.52;
+  padding: 14px 16px;
+  font-size: 13.6px;
+  line-height: 1.5;
   color: #1E293B;
   background: #ffffff;
 }
@@ -146,7 +151,7 @@ body {
   padding-left: 18px;
 }
 .card-body li {
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
 .card-body li:last-child {
   margin-bottom: 0;
@@ -154,20 +159,8 @@ body {
 .center-text {
   text-align: center;
 }
-.muted {
-  color: #475569;
-  font-size: 12.2px;
-}
 b, strong {
   color: #0F172A;
-}
-code {
-  font-family: "Consolas", "Courier New", monospace;
-  font-size: 11.8px;
-  background: #F1F5F9;
-  padding: 1px 5px;
-  border-radius: 3px;
-  color: #16365D;
 }
 svg.connectors {
   position: absolute;
@@ -183,7 +176,7 @@ svg.connectors {
   background: #ffffff;
   border: 1.2px solid #334155;
   border-radius: 4px;
-  padding: 3px 9px;
+  padding: 2px 8px;
   font-size: 11px;
   font-weight: 700;
   color: #16365D;
@@ -225,8 +218,9 @@ function drawConnectors() {
     p.setAttribute('fill', 'none');
     p.setAttribute('stroke', '#111827');
     p.setAttribute('stroke-width', '1.8');
+    p.setAttribute('stroke-linejoin', 'miter');
     p.setAttribute('marker-end', 'url(#arrow)');
-    if (dashed) p.setAttribute('stroke-dasharray', '5 4');
+    if (dashed) p.setAttribute('stroke-dasharray', '6 4');
     svg.appendChild(p);
   }
 
@@ -246,19 +240,19 @@ function drawConnectors() {
     const pyOff = edge.pillOffsetY || 0;
     if (edge.type === 'vstep') {
       const y1 = a.bottom;
-      const y2 = b.top - 3;
+      const y2 = b.top - 1;
       const my = edge.my !== undefined ? edge.my : (y1 + y2) / 2;
       addPath(`M ${a.cx} ${y1} L ${a.cx} ${my} L ${b.cx} ${my} L ${b.cx} ${y2}`, edge.dashed);
       if (edge.label) placePill(edge.label, (a.cx + b.cx) / 2, my + pyOff);
     } else if (edge.type === 'h') {
       const x1 = a.right;
-      const x2 = b.left - 3;
+      const x2 = b.left - 1;
       const y = (a.cy + b.cy) / 2;
       addPath(`M ${x1} ${y} L ${x2} ${y}`, edge.dashed);
       if (edge.label) placePill(edge.label, (x1 + x2) / 2, y + pyOff);
     } else if (edge.type === 'hrev') {
       const x1 = a.left;
-      const x2 = b.right + 3;
+      const x2 = b.right + 1;
       const y = (a.cy + b.cy) / 2;
       addPath(`M ${x1} ${y} L ${x2} ${y}`, edge.dashed);
       if (edge.label) placePill(edge.label, (x1 + x2) / 2, y + pyOff);
@@ -288,8 +282,8 @@ def _render_html_to_png(html_body: str, out_path: Path, width: int = 1280, heigh
 {html_body}
 <svg id="connectors" class="connectors">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#111827" />
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.3 L 9.5 5 L 0 8.7 z" fill="#111827" />
     </marker>
   </defs>
 </svg>
@@ -338,91 +332,84 @@ def _render_html_to_png(html_body: str, out_path: Path, width: int = 1280, heigh
 
 
 def generate_flowchart_dataset_training():
-    """Refined version of the user's reference style (media_1796468424391_4688db53.png) with crisp icons & actual numbers."""
+    """Clean 3-phase dataset & dual-training flowchart matching reference style."""
     html_body = f"""
-<div id="canvas" class="canvas" style="width: 1020px; padding: 12px 10px;">
-  <div style="text-align:center; margin-bottom: 18px;">
-    <div style="font-family: Georgia, serif; font-size: 18px; font-weight: 700; color: #0F172A;">
-      Alur Pengolahan Dataset, Anti-Leakage Split, &amp; Fine-Tuning Dual IndoBERT
-    </div>
-    <div style="font-size: 13px; color: #475569; margin-top: 4px;">
-      Skema <i>Split-Before-Augmentation</i> pada 200 blok mentah menjamin 0% <i>cross-split overlap</i> antar partisi latih &amp; validasi
-    </div>
-  </div>
+<div id="canvas" class="canvas" style="width: 1000px; padding: 10px;">
+  <div class="chart-title">Alur Dataset &amp; Pelatihan Model</div>
 
-  <!-- PHASE 1: DATA PREPARATION -->
-  <div class="group-box" style="margin-bottom: 34px;">
-    <div class="group-tag">Tahap 1 · Persiapan Dataset &amp; Anti-Leakage Split</div>
-    <div style="display:flex; justify-content:center; margin-bottom: 36px;">
-      <div id="base_ds" class="card" style="width: 470px;">
-        <div class="card-hdr">{ICONS['database']}<span>Base Dataset (DATASET_MENTAH.TXT)</span></div>
+  <!-- PHASE 1 -->
+  <div class="group-box" style="margin-bottom: 36px;">
+    <div class="group-tag">1 · Persiapan &amp; Split Dataset</div>
+    <div style="display:flex; justify-content:center; margin-bottom: 38px;">
+      <div id="base_ds" class="card" style="width: 440px;">
+        <div class="card-hdr">{ICONS['database']}<span>Base Dataset</span></div>
         <div class="card-body center-text">
-          <b>200 Blok Pesan WhatsApp Operasional</b> (100 Induk + 100 Susulan)<br />
-          Raw Split <b>80% : 20%</b> (<code>seed=42</code>) &rarr; <b>160 Blok Train</b> &amp; <b>40 Blok Val</b> (0% Overlap)
+          <b>200 Pesan Mentah</b> (100 Induk + 100 Susulan)<br />
+          Split Awal <b>80% : 20%</b> sebelum augmentasi (160 Train / 40 Val)
         </div>
       </div>
     </div>
 
-    <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 38px;">
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 40px;">
       <div id="ner_prep" class="card">
-        <div class="card-hdr">{ICONS['tag']}<span>Named Entity Recognition (NER)</span></div>
+        <div class="card-hdr">{ICONS['tag']}<span>Named Entity Recognition</span></div>
         <div class="card-body">
           <ol>
-            <li>Isolasi partisi sebelum augmentasi (<code>160</code> train / <code>40</code> val)</li>
-            <li><i>Probabilistic Regex Substitution</i> &rarr; <b>800 Train / 200 Val</b></li>
-            <li>Auto-label regex &amp; konversi WordPiece <b>20 Tag BIO</b></li>
+            <li>Isolasi partisi train &amp; val (0% overlap)</li>
+            <li>Augmentasi Regex &rarr; <b>800 Train / 200 Val</b></li>
+            <li>Pelabelan otomatis BIO (20 tag)</li>
           </ol>
         </div>
       </div>
       <div id="spc_prep" class="card">
-        <div class="card-hdr">{ICONS['link']}<span>Sequence Pair Classification (SPC)</span></div>
+        <div class="card-hdr">{ICONS['link']}<span>Sequence Pair Classification</span></div>
         <div class="card-body">
           <ol>
-            <li><i>Pair mining</i> intra-partisi (bebas kebocoran lintas split)</li>
-            <li><i>Hard-Negative Mining</i> &rarr; <b>11.875 Train / 2.955 Val</b> pasang</li>
-            <li>Pelabelan biner: <code>MATCH</code> (33.7%) vs <code>NO_MATCH</code> (66.3%)</li>
+            <li>Bentuk pasangan pesan di dalam tiap partisi</li>
+            <li>Hard-Negative Mining &rarr; <b>11.875 Train / 2.955 Val</b></li>
+            <li>Label biner: <b>MATCH</b> vs <b>NO_MATCH</b></li>
           </ol>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- PHASE 2: TRAINING -->
-  <div class="group-box" style="margin-bottom: 34px;">
-    <div class="group-tag">Tahap 2 · Pelatihan Paralel Independen (Fine-Tuning)</div>
-    <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 38px;">
+  <!-- PHASE 2 -->
+  <div class="group-box" style="margin-bottom: 36px;">
+    <div class="group-tag">2 · Pelatihan Model (Fine-Tuning)</div>
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 40px;">
       <div id="ner_train" class="card">
-        <div class="card-hdr">{ICONS['cpu']}<span>IndoBERT-Base-Uncased (Stage 1)</span></div>
+        <div class="card-hdr">{ICONS['cpu']}<span>IndoBERT-Base-Uncased</span></div>
         <div class="card-body">
           <ol>
-            <li><b>5 Epoch</b>, Batch <b>8</b>, AdamW LR <b>2e-5</b>, FP16, <code>max_len = 128</code></li>
-            <li>Token Classification head (<code>768 &rarr; 20</code>) + monitoring loss</li>
+            <li><b>5 Epoch</b>, Batch 8, AdamW LR 2e-5</li>
+            <li>Token Classification &amp; monitoring loss</li>
           </ol>
         </div>
       </div>
       <div id="spc_train" class="card">
-        <div class="card-hdr">{ICONS['cpu']}<span>IndoBERT-Base-p2 (Stage 2)</span></div>
+        <div class="card-hdr">{ICONS['cpu']}<span>IndoBERT-Base-p2</span></div>
         <div class="card-body">
           <ol>
-            <li><b>4 Epoch</b>, Batch <b>8</b>, AdamW LR <b>2e-5</b>, FP16, <code>max_len = 256</code></li>
-            <li>Cross-Encoder pada token <code>[CLS]</code> (<code>768 &rarr; 2</code>) + monitoring loss</li>
+            <li><b>4 Epoch</b>, Batch 8, AdamW LR 2e-5</li>
+            <li>Sequence Pair Classification &amp; monitoring loss</li>
           </ol>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- PHASE 3: EVALUATION -->
+  <!-- PHASE 3 -->
   <div class="group-box">
-    <div class="group-tag">Tahap 3 · Evaluasi Validasi &amp; Ekspor Model</div>
+    <div class="group-tag">3 · Evaluasi &amp; Ekspor Model</div>
     <div style="display:flex; justify-content:center;">
-      <div id="eval_box" class="card" style="width: 680px;">
-        <div class="card-hdr">{ICONS['check']}<span>Evaluasi Terisolasi &amp; Seleksi Checkpoint Terbaik</span></div>
+      <div id="eval_box" class="card" style="width: 640px;">
+        <div class="card-hdr">{ICONS['check']}<span>Evaluasi &amp; Seleksi Checkpoint Terbaik</span></div>
         <div class="card-body">
           <ol>
-            <li>Evaluasi metrik validasi &amp; <i>Confusion Matrix</i> (<code>seqeval F1</code> untuk NER; <code>F1_match</code> &amp; <code>Macro</code> untuk SPC)</li>
-            <li>Pemilihan <i>best checkpoint</i>: <b>NER Step 500</b> (<code>F1 99.88%</code>, Loss <code>0.0012</code>) &amp; <b>SPC Step 4455</b> (<code>F1_match 99.95%</code>, Loss <code>0.0032</code>)</li>
-            <li>Ekspor artefak akhir (<code>model.safetensors</code>, <code>tokenizer</code>, <code>config.json</code>) ke pipeline inferensi</li>
+            <li>Hitung Accuracy, Precision, Recall, F1-Score, &amp; Confusion Matrix</li>
+            <li>Pilih checkpoint terbaik: <b>NER Step 500 (F1 99.88%)</b> &amp; <b>SPC Step 4455 (F1 99.95%)</b></li>
+            <li>Simpan bobot model, tokenizer, dan konfigurasi akhir</li>
           </ol>
         </div>
       </div>
@@ -441,79 +428,72 @@ window.EDGES = [
 ];
 </script>
 """
-    _render_html_to_png(html_body, GAMBAR_DIR / "flowchart_dataset_training.png", width=1120, height=1100)
+    _render_html_to_png(html_body, GAMBAR_DIR / "flowchart_dataset_training.png", width=1120, height=1060)
 
 
 def generate_flowchart_end_to_end():
-    """Crisp end-to-end two-stage inference flowchart matching reference style + icons."""
+    """Simple, clear, non-jargon opening flowchart with wide clean orthogonal arrows."""
     html_body = f"""
-<div id="canvas" class="canvas" style="width: 1120px; padding: 12px 10px 44px 10px;">
-  <div style="text-align:center; margin-bottom: 18px;">
-    <div style="font-family: Georgia, serif; font-size: 18px; font-weight: 700; color: #0F172A;">
-      Alur Pipeline Inferensi Dual IndoBERT (Input &rarr; Ekstraksi &rarr; Rekonsiliasi &rarr; Output)
-    </div>
-    <div style="font-size: 13px; color: #475569; margin-top: 4px;">
-      Arsitektur <i>two-stage decoupled</i> yang memisahkan ekstraksi entitas (Model 1) dan validasi kecocokan pesan susulan (Model 2)
-    </div>
-  </div>
+<div id="canvas" class="canvas" style="width: 1180px; padding: 10px 10px 54px 10px;">
+  <div class="chart-title">Alur Kerja Sistem Dual IndoBERT</div>
 
-  <!-- STAGE 1 GROUP -->
-  <div class="group-box" style="margin-bottom: 48px;">
-    <div class="group-tag">Stage 1 · Ekstraksi Entitas Pesanan (IndoBERT NER)</div>
-    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 28px;">
+  <!-- STAGE 1 -->
+  <div class="group-box" style="margin-bottom: 52px;">
+    <div class="group-tag">Tahap 1 · Ekstraksi Pesan Baru</div>
+    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 56px;">
       <div id="s1_in" class="card">
-        <div class="card-hdr">{ICONS['chat']}<span>1. Raw Input</span></div>
+        <div class="card-hdr">{ICONS['chat']}<span>1. Input Chat</span></div>
         <div class="card-body center-text">
-          Chat WhatsApp mentah,<br />multi-unit, typo label,<br />&amp; format semi-bebas
+          Pesan order WhatsApp<br />mentah &amp; format bebas
         </div>
       </div>
       <div id="s1_pre" class="card">
-        <div class="card-hdr">{ICONS['filter']}<span>2. Split &amp; Clean</span></div>
+        <div class="card-hdr">{ICONS['filter']}<span>2. Bersihkan Teks</span></div>
         <div class="card-body center-text">
-          Smart header/unit split,<br />filter <i>junk</i>, normalisasi<br />kontak <code>+62 &rarr; 0</code>
+          Pecah per pesanan<br />&amp; rapikan format teks
         </div>
       </div>
       <div id="s1_ner" class="card">
         <div class="card-hdr">{ICONS['cpu']}<span>3. Model 1 (NER)</span></div>
         <div class="card-body center-text">
-          <code>indobert-base-uncased</code><br />Prediksi <b>20 tag BIO</b><br />per token (<code>max 128</code>)
+          Ekstrak info order<br />(driver, truk, rute, dll.)
         </div>
       </div>
       <div id="s1_post" class="card">
-        <div class="card-hdr">{ICONS['table']}<span>4. Post-Process</span></div>
+        <div class="card-hdr">{ICONS['table']}<span>4. Susun Tabel</span></div>
         <div class="card-body center-text">
-          Gabung subword <code>##</code>,<br />ekspansi kuota unit,<br />&amp; <b>10 atribut</b> order
+          Buat baris order &amp;<br />tandai slot kosong
         </div>
       </div>
     </div>
   </div>
 
-  <!-- STAGE 2 GROUP -->
-  <div class="group-box" style="margin-bottom: 14px;">
-    <div class="group-tag">Stage 2 · Rekonsiliasi Pesan Susulan &amp; Output (IndoBERT SPC)</div>
-    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 28px;">
+  <!-- STAGE 2 -->
+  <div class="group-box">
+    <div class="group-tag">Tahap 2 · Rekonsiliasi &amp; Output</div>
+    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 56px;">
       <div id="s2_out" class="card">
-        <div class="card-hdr">{ICONS['database']}<span>7. DB &amp; Excel</span></div>
+        <div class="card-hdr">{ICONS['database']}<span>7. Simpan &amp; Ekspor</span></div>
         <div class="card-body center-text">
-          <b>MATCH</b> &rarr; Merge slot<br /><b>NO_MATCH</b> &rarr; Order baru<br />Preview UI &amp; <code>.xlsx</code>
+          Tampilkan di tabel UI<br />&amp; ekspor ke Excel
         </div>
       </div>
       <div id="s2_gate" class="card">
-        <div class="card-hdr">{ICONS['shield']}<span>6. Rule Gate</span></div>
+        <div class="card-hdr">{ICONS['shield']}<span>6. Validasi Aturan</span></div>
         <div class="card-body center-text">
-          Threshold <code>0.85/0.50/0.20</code>,<br />anti-duplikat driver,<br />&amp; cek konflik Tgl RO
+          Cek tanggal, kuota,<br />&amp; cegah duplikat driver
         </div>
       </div>
       <div id="s2_spc" class="card">
         <div class="card-hdr">{ICONS['link']}<span>5. Model 2 (SPC)</span></div>
         <div class="card-body center-text">
-          <code>indobert-base-p2</code><br />Skor pasangan <b>State vs<br />Chat Masuk</b> (<code>max 256</code>)
+          Cocokkan susulan<br />dengan order induk
         </div>
       </div>
       <div id="s2_route" class="card">
-        <div class="card-hdr decision">{ICONS['branch']}<span>Kandidat Terbuka?</span></div>
+        <div class="card-hdr decision">{ICONS['branch']}<span>Ada Order Lama?</span></div>
         <div class="card-body center-text">
-          Cek apakah ada order<br />induk di DB dengan<br />baris <code>SLOT KOSONG</code>
+          Cek order di database<br />yang masih kosong
         </div>
       </div>
     </div>
@@ -526,7 +506,7 @@ window.EDGES = [
   {{ from: 's1_pre', to: 's1_ner', type: 'h' }},
   {{ from: 's1_ner', to: 's1_post', type: 'h' }},
   {{ from: 's1_post', to: 's2_route', type: 'vstep' }},
-  {{ from: 's2_route', to: 's2_spc', type: 'hrev', pillOffsetY: -20, label: 'Ya' }},
+  {{ from: 's2_route', to: 's2_spc', type: 'hrev', pillOffsetY: -22, label: 'Ya' }},
   {{ from: 's2_spc', to: 's2_gate', type: 'hrev' }},
   {{ from: 's2_gate', to: 's2_out', type: 'hrev' }},
   {{
@@ -534,21 +514,21 @@ window.EDGES = [
     to: 's2_out',
     type: 'custom',
     dashed: true,
-    label: 'Tidak ada kandidat terbuka -> Simpan sebagai Order Baru',
+    label: 'Tidak ada -> Simpan sebagai Order Baru',
     path: (a, b, crect) => {{
-      const yBot = a.bottom + 50;
-      return `M ${{a.cx}} ${{a.bottom}} L ${{a.cx}} ${{yBot}} L ${{b.cx}} ${{yBot}} L ${{b.cx}} ${{b.bottom + 3}}`;
+      const yBot = a.bottom + 54;
+      return `M ${{a.cx}} ${{a.bottom}} L ${{a.cx}} ${{yBot}} L ${{b.cx}} ${{yBot}} L ${{b.cx}} ${{b.bottom + 1}}`;
     }},
-    pillPos: (a, b, crect) => [(a.cx + b.cx) / 2, a.bottom + 50]
+    pillPos: (a, b, crect) => [(a.cx + b.cx) / 2, a.bottom + 54]
   }}
 ];
 </script>
 """
-    _render_html_to_png(html_body, GAMBAR_DIR / "flowchart_end_to_end.png", width=1200, height=780)
+    _render_html_to_png(html_body, GAMBAR_DIR / "flowchart_end_to_end.png", width=1240, height=760)
 
 
 def generate_demo_stage1_ner():
-    """Clean, high-readability visual proof of Model 1 (IndoBERT NER) on real test data."""
+    """Visual proof of Model 1 (IndoBERT NER) with short title and zero subtitle."""
     ner_path = ROOT_DIR / "tmp/analytics_state/latest_ner_eval.json"
     if not ner_path.exists():
         return
@@ -581,52 +561,42 @@ def generate_demo_stage1_ner():
         rows_html.append(f'<tr style="background:{row_bg};">{tds}</tr>')
 
     html_body = f"""
-<div id="canvas" class="canvas" style="width: 1310px; padding: 12px 10px;">
-  <div style="text-align:center; margin-bottom: 16px;">
-    <div style="font-family: Georgia, serif; font-size: 18px; font-weight: 700; color: #0F172A;">
-      Tugas Model 1 (IndoBERT NER): Ekstraksi Data Mentah WhatsApp &rarr; Tabel Terstruktur
-    </div>
-    <div style="font-size: 13px; color: #475569; margin-top: 4px;">
-      Data uji aktual (<code>latest_ner_eval.json</code>): menangani <i>typo</i> label (<code>Loksi</code>, <code>Drivr</code>), kalimat <i>noise</i>, &amp; ekspansi kuota unit
-    </div>
-  </div>
+<div id="canvas" class="canvas" style="width: 1300px; padding: 10px;">
+  <div class="chart-title">Stage 1: Ekstraksi Data Order (Model 1 NER)</div>
 
-  <div class="group-box">
-    <div class="group-tag">Stage 1 · Ekstraksi Entitas &amp; Ekspansi Kuota Unit</div>
-    <div style="display:grid; grid-template-columns: 350px 1fr; gap: 195px; align-items: stretch;">
-      <div id="raw_in" class="card">
-        <div class="card-hdr left">{ICONS['chat']}<span>1. Input Mentah Di-Paste (Full Block)</span></div>
-        <div class="card-body" style="padding: 12px 14px;">
-          <pre style="font-family: Consolas, monospace; font-size: 11.4px; line-height: 1.44; color: #0F172A; white-space: pre-wrap;">{raw_paste}</pre>
-        </div>
+  <div style="display:grid; grid-template-columns: 350px 1fr; gap: 195px; align-items: stretch;">
+    <div id="raw_in" class="card">
+      <div class="card-hdr left">{ICONS['chat']}<span>1. Input Mentah Di-Paste</span></div>
+      <div class="card-body" style="padding: 12px 14px;">
+        <pre style="font-family: Consolas, monospace; font-size: 11.4px; line-height: 1.44; color: #0F172A; white-space: pre-wrap;">{raw_paste}</pre>
       </div>
+    </div>
 
-      <div id="ner_out" class="card">
-        <div class="card-hdr left">{ICONS['table']}<span>2. Output Terstruktur di Sistem (12 Baris dari 5 + 7 Unit)</span></div>
-        <div class="card-body" style="padding: 12px 14px;">
-          <table style="width:100%; border-collapse:collapse; font-size:11.6px;">
-            <thead>
-              <tr style="background:#16365D; color:#ffffff;">
-                <th style="padding:6px 5px;border:1px solid #16365D;">No</th>
-                <th style="padding:6px 6px;border:1px solid #16365D;">Tgl RO</th>
-                <th style="padding:6px 6px;border:1px solid #16365D;">Muat</th>
-                <th style="padding:6px 6px;border:1px solid #16365D;">Pickup</th>
-                <th style="padding:6px 6px;border:1px solid #16365D;">Tujuan</th>
-                <th style="padding:6px 6px;border:1px solid #16365D;">No. Plat</th>
-                <th style="padding:6px 5px;border:1px solid #16365D;">Truk</th>
-                <th style="padding:6px 6px;border:1px solid #16365D;">Driver</th>
-                <th style="padding:6px 6px;border:1px solid #16365D;">Kontak</th>
-                <th style="padding:6px 6px;border:1px solid #16365D;">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {''.join(rows_html)}
-            </tbody>
-          </table>
-          <div style="margin-top:10px; font-size:12px; color:#334155; display:flex; align-items:center; gap:7px;">
-            {ICONS['check']}
-            <span><b>Hasil Stage 1:</b> Kuota <b>5 UNIT</b> &amp; <b>7 UNIT</b> diekspansi otomatis; baris tanpa driver ditandai <b>KOSONG</b> untuk dicocokkan Model 2.</span>
-          </div>
+    <div id="ner_out" class="card">
+      <div class="card-hdr left">{ICONS['table']}<span>2. Hasil Tabel Terstruktur (12 Baris)</span></div>
+      <div class="card-body" style="padding: 12px 14px;">
+        <table style="width:100%; border-collapse:collapse; font-size:11.6px;">
+          <thead>
+            <tr style="background:#16365D; color:#ffffff;">
+              <th style="padding:6px 5px;border:1px solid #16365D;">No</th>
+              <th style="padding:6px 6px;border:1px solid #16365D;">Tgl RO</th>
+              <th style="padding:6px 6px;border:1px solid #16365D;">Muat</th>
+              <th style="padding:6px 6px;border:1px solid #16365D;">Pickup</th>
+              <th style="padding:6px 6px;border:1px solid #16365D;">Tujuan</th>
+              <th style="padding:6px 6px;border:1px solid #16365D;">No. Plat</th>
+              <th style="padding:6px 5px;border:1px solid #16365D;">Truk</th>
+              <th style="padding:6px 6px;border:1px solid #16365D;">Driver</th>
+              <th style="padding:6px 6px;border:1px solid #16365D;">Kontak</th>
+              <th style="padding:6px 6px;border:1px solid #16365D;">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {''.join(rows_html)}
+          </tbody>
+        </table>
+        <div style="margin-top:10px; font-size:12px; color:#334155; display:flex; align-items:center; gap:7px;">
+          {ICONS['check']}
+          <span>Kuota <b>5 UNIT</b> &amp; <b>7 UNIT</b> diekspansi otomatis; baris kosong menunggu pesan susulan di Stage 2.</span>
         </div>
       </div>
     </div>
@@ -639,11 +609,11 @@ window.EDGES = [
 ];
 </script>
 """
-    _render_html_to_png(html_body, GAMBAR_DIR / "demo_stage1_ner_extraction.png", width=1360, height=900)
+    _render_html_to_png(html_body, GAMBAR_DIR / "demo_stage1_ner_extraction.png", width=1360, height=880)
 
 
 def generate_demo_stage2_spc():
-    """Clean, high-readability visual proof of Model 2 (IndoBERT SPC) on real test data."""
+    """Visual proof of Model 2 (IndoBERT SPC) with short title and zero subtitle."""
     s2_path = ROOT_DIR / "tmp/analytics_state/latest_stage2_match.json"
     if not s2_path.exists():
         return
@@ -701,52 +671,42 @@ def generate_demo_stage2_spc():
     """
 
     html_body = f"""
-<div id="canvas" class="canvas" style="width: 1260px; padding: 12px 10px;">
-  <div style="text-align:center; margin-bottom: 16px;">
-    <div style="font-family: Georgia, serif; font-size: 18px; font-weight: 700; color: #0F172A;">
-      Tugas Model 2 (IndoBERT SPC): Rekonsiliasi Pesan Susulan ke Order Induk
-    </div>
-    <div style="font-size: 13px; color: #475569; margin-top: 4px;">
-      Data uji aktual (<code>latest_stage2_match.json</code>): mencocokkan pesan susulan &amp; mengisi slot kosong tanpa menduplikasi unit induk
-    </div>
-  </div>
+<div id="canvas" class="canvas" style="width: 1250px; padding: 10px;">
+  <div class="chart-title">Stage 2: Rekonsiliasi Pesan Susulan (Model 2 SPC)</div>
 
-  <div class="group-box">
-    <div class="group-tag">Stage 2 · Sequence Pair Matching &amp; Rule-Guarded Merge</div>
-    <div style="display:grid; grid-template-columns: 540px 1fr; gap: 150px; align-items: center;">
-      <div id="left_stack" style="display:flex; flex-direction:column; gap:16px;">
-        <div class="card">
-          <div class="card-hdr left">{ICONS['database']}<span>1A. Order Induk Terbuka di DB (Before Merge: 1/5 Terisi)</span></div>
-          <div class="card-body" style="padding: 10px 12px;">
-            <table style="width:100%;border-collapse:collapse;font-size:11.2px;">
-              <thead>{tbl_hdr}</thead>
-              <tbody>{before_html}</tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-hdr left slate">{ICONS['chat']}<span>1B. Pesan Susulan Mentah Masuk (Full Text Di-Paste)</span></div>
-          <div class="card-body" style="padding: 10px 14px; display:grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-            <pre style="font-family:Consolas,monospace;font-size:10.9px;line-height:1.38;color:#0F172A;white-space:pre-wrap;">{col1}</pre>
-            <pre style="font-family:Consolas,monospace;font-size:10.9px;line-height:1.38;color:#0F172A;white-space:pre-wrap;border-left:1px dashed #CBD5E1;padding-left:12px;">{col2}</pre>
-          </div>
+  <div style="display:grid; grid-template-columns: 540px 1fr; gap: 160px; align-items: center;">
+    <div id="left_stack" style="display:flex; flex-direction:column; gap:16px;">
+      <div class="card">
+        <div class="card-hdr left">{ICONS['database']}<span>1A. Order Induk Terbuka (Before: 1/5 Terisi)</span></div>
+        <div class="card-body" style="padding: 10px 12px;">
+          <table style="width:100%;border-collapse:collapse;font-size:11.2px;">
+            <thead>{tbl_hdr}</thead>
+            <tbody>{before_html}</tbody>
+          </table>
         </div>
       </div>
 
-      <div id="right_after" class="card">
-        <div class="card-hdr left">{ICONS['merge']}<span>2. Hasil Rekonsiliasi di Sistem (After Merge: 5/5 Lengkap)</span></div>
-        <div class="card-body" style="padding: 14px;">
-          <table style="width:100%;border-collapse:collapse;font-size:11.6px;">
-            <thead>{tbl_hdr}</thead>
-            <tbody>{after_html}</tbody>
-          </table>
-          <div style="margin-top:14px; padding:10px 12px; border:1.2px solid #16365D; border-radius:6px; background:#F8FAFC; font-size:12.2px; line-height:1.5;">
-            <div style="display:flex;align-items:center;gap:6px;font-weight:700;color:#16365D;margin-bottom:4px;">
-              {ICONS['shield']}<span>Decision: AUTO_MERGE_DITERAPKAN</span>
-            </div>
-            Baris #1 (<b>Rifai</b>) dipertahankan sebagai unit induk (duplikat disaring oleh <i>rule guard</i>); baris #2–#5 (<b>Deni, Arif, Parto, Heri</b>) otomatis mengisi 4 slot kosong.
+      <div class="card">
+        <div class="card-hdr left slate">{ICONS['chat']}<span>1B. Pesan Susulan Masuk (Full Text)</span></div>
+        <div class="card-body" style="padding: 10px 14px; display:grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+          <pre style="font-family:Consolas,monospace;font-size:10.9px;line-height:1.38;color:#0F172A;white-space:pre-wrap;">{col1}</pre>
+          <pre style="font-family:Consolas,monospace;font-size:10.9px;line-height:1.38;color:#0F172A;white-space:pre-wrap;border-left:1px dashed #CBD5E1;padding-left:12px;">{col2}</pre>
+        </div>
+      </div>
+    </div>
+
+    <div id="right_after" class="card">
+      <div class="card-hdr left">{ICONS['merge']}<span>2. Hasil Rekonsiliasi (After: 5/5 Lengkap)</span></div>
+      <div class="card-body" style="padding: 14px;">
+        <table style="width:100%;border-collapse:collapse;font-size:11.6px;">
+          <thead>{tbl_hdr}</thead>
+          <tbody>{after_html}</tbody>
+        </table>
+        <div style="margin-top:14px; padding:10px 12px; border:1.2px solid #16365D; border-radius:6px; background:#F8FAFC; font-size:12.2px; line-height:1.5;">
+          <div style="display:flex;align-items:center;gap:6px;font-weight:700;color:#16365D;margin-bottom:4px;">
+            {ICONS['shield']}<span>AUTO_MERGE_DITERAPKAN</span>
           </div>
+          Baris #1 (<b>Rifai</b>) dipertahankan sebagai induk (1 duplikat disaring); baris #2–#5 (<b>Deni, Arif, Parto, Heri</b>) mengisi 4 slot kosong.
         </div>
       </div>
     </div>
@@ -765,7 +725,7 @@ window.EDGES = [
 ];
 </script>
 """
-    _render_html_to_png(html_body, GAMBAR_DIR / "demo_stage2_spc_reconciliation.png", width=1340, height=960)
+    _render_html_to_png(html_body, GAMBAR_DIR / "demo_stage2_spc_reconciliation.png", width=1340, height=940)
 
 
 def _style_academic_ax(ax, title: str, xlabel: str, ylabel: str):
@@ -789,7 +749,7 @@ def _style_academic_ax(ax, title: str, xlabel: str, ylabel: str):
 
 
 def generate_dataset_distributions():
-    """Scopus/IEEE style empirical NER entity & SPC pair distributions from JSON splits."""
+    """Scopus/IEEE style empirical NER entity & SPC pair distributions with concise titles."""
     plt.rcParams["font.family"] = "serif"
     plt.rcParams["font.serif"] = ["Times New Roman", "Georgia", "DejaVu Serif"]
 
@@ -802,7 +762,7 @@ def generate_dataset_distributions():
     c_val = Counter(t[2:] for row in ner_val for t in row["ner_tags"] if t.startswith("B-"))
     entities = sorted(c_train.keys(), key=lambda k: c_train[k])
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.5))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.4))
     fig.patch.set_facecolor("white")
 
     y = np.arange(len(entities))
@@ -810,9 +770,9 @@ def generate_dataset_distributions():
     tr_vals = [c_train[e] for e in entities]
     va_vals = [c_val[e] for e in entities]
 
-    ax1.barh(y + h / 2, tr_vals, height=h, color="#16365D", edgecolor="#111827", linewidth=0.8, label=f"Train ({len(ner_train)} teks)")
-    ax1.barh(y - h / 2, va_vals, height=h, color="#E2E8F0", edgecolor="#111827", linewidth=0.8, hatch="///", label=f"Validation ({len(ner_val)} teks)")
-    _style_academic_ax(ax1, "(a) Distribusi Span Entitas NER (Proper Split)", "Jumlah Kemunculan Span (Tag B-*)", "")
+    ax1.barh(y + h / 2, tr_vals, height=h, color="#16365D", edgecolor="#111827", linewidth=0.8, label=f"Train ({len(ner_train)})")
+    ax1.barh(y - h / 2, va_vals, height=h, color="#E2E8F0", edgecolor="#111827", linewidth=0.8, hatch="///", label=f"Val ({len(ner_val)})")
+    _style_academic_ax(ax1, "Distribusi Entitas NER", "Jumlah Span (B-*)", "")
     ax1.set_yticks(y)
     ax1.set_yticklabels(entities, fontsize=9.2, fontweight="bold")
     ax1.set_xlim(0, max(tr_vals) * 1.18)
@@ -833,9 +793,9 @@ def generate_dataset_distributions():
     s_tr = [sc_train[k] for k in kinds]
     s_va = [sc_val[k] for k in kinds]
 
-    b1 = ax2.bar(x - w / 2, s_tr, width=w, color="#16365D", edgecolor="#111827", linewidth=0.8, label=f"Train ({len(spc_train):,} pasang)")
-    b2 = ax2.bar(x + w / 2, s_va, width=w, color="#E2E8F0", edgecolor="#111827", linewidth=0.8, hatch="///", label=f"Validation ({len(spc_val):,} pasang)")
-    _style_academic_ax(ax2, "(b) Komposisi Pasangan SPC (MATCH 33.7% : NO_MATCH 66.3%)", "", "Jumlah Pasangan Teks")
+    b1 = ax2.bar(x - w / 2, s_tr, width=w, color="#16365D", edgecolor="#111827", linewidth=0.8, label=f"Train ({len(spc_train):,})")
+    b2 = ax2.bar(x + w / 2, s_va, width=w, color="#E2E8F0", edgecolor="#111827", linewidth=0.8, hatch="///", label=f"Val ({len(spc_val):,})")
+    _style_academic_ax(ax2, "Komposisi Pasangan SPC", "", "Jumlah Pasangan")
     ax2.set_xticks(x)
     ax2.set_xticklabels(kind_labels, fontsize=9, fontweight="bold")
     ax2.set_ylim(0, max(s_tr) * 1.18)
@@ -849,10 +809,6 @@ def generate_dataset_distributions():
             ha="center", va="bottom", fontsize=8.5, fontweight="bold", color="#111827",
         )
 
-    fig.suptitle(
-        "Distribusi Empiris Dataset Proper Split (Sumber: JSON Split Aktual)",
-        fontsize=13, fontweight="bold", color="#111827", y=1.01,
-    )
     plt.tight_layout()
     out_path = GAMBAR_DIR / "dataset_distributions.png"
     fig.savefig(out_path, dpi=300, bbox_inches="tight", facecolor="white")
@@ -873,7 +829,7 @@ def _extract_series(trainer_state_path: Path):
 
 
 def generate_training_loss_and_checkpoints():
-    """Scopus/IEEE style actual train/val loss curves and checkpoint F1 scores from trainer_state.json."""
+    """Scopus/IEEE style actual train/val loss curves and checkpoint F1 scores with concise titles."""
     plt.rcParams["font.family"] = "serif"
     plt.rcParams["font.serif"] = ["Times New Roman", "Georgia", "DejaVu Serif"]
 
@@ -882,22 +838,22 @@ def generate_training_loss_and_checkpoints():
     spc_15k = _extract_series(ROOT_DIR / "models/indobenchmark/indobert-base-p2_15k/checkpoint-7500/trainer_state.json")
     spc_prop = _extract_series(ROOT_DIR / "models/indobert_spc_proper_split/checkpoint-5940/trainer_state.json")
 
-    fig, axes = plt.subplots(2, 2, figsize=(13.5, 8.6))
+    fig, axes = plt.subplots(2, 2, figsize=(13.5, 8.4))
     fig.patch.set_facecolor("white")
 
-    # (a) NER Loss
+    # Loss NER
     ax = axes[0, 0]
-    ax.plot(ner_200[1], ner_200[2], color="#B91C1C", linestyle=":", lw=1.6, label="NER 200 Train Loss")
-    ax.plot(ner_200[3], ner_200[4], color="#B91C1C", marker="o", lw=2.0, label="NER 200 Val Loss (0.0445)")
-    ax.plot(ner_prop[1], ner_prop[2], color="#5B84B1", linestyle="--", lw=1.5, label="NER Proper Train Loss")
-    ax.plot(ner_prop[3], ner_prop[4], color="#16365D", marker="s", lw=2.2, label="NER Proper Val Loss (0.0012)")
-    _style_academic_ax(ax, "(a) Model NER: Kurva Training vs Validation Loss", "Epoch", "Cross-Entropy Loss")
+    ax.plot(ner_200[1], ner_200[2], color="#B91C1C", linestyle=":", lw=1.6, label="NER 200 Train")
+    ax.plot(ner_200[3], ner_200[4], color="#B91C1C", marker="o", lw=2.0, label="NER 200 Val (0.0445)")
+    ax.plot(ner_prop[1], ner_prop[2], color="#5B84B1", linestyle="--", lw=1.5, label="NER Proper Train")
+    ax.plot(ner_prop[3], ner_prop[4], color="#16365D", marker="s", lw=2.2, label="NER Proper Val (0.0012)")
+    _style_academic_ax(ax, "Loss Model NER", "Epoch", "Loss")
     ax.set_xticks([1, 2, 3, 4, 5])
     ax.yaxis.set_minor_locator(AutoMinorLocator(2))
     leg = ax.legend(fontsize=8.6, frameon=True, loc="upper right", facecolor="white", framealpha=1)
     leg.get_frame().set_edgecolor("#111827")
 
-    # (b) SPC Loss
+    # Loss SPC
     ax = axes[0, 1]
     win = 15
     spc_prop_sm = np.convolve(spc_prop[2], np.ones(win) / win, mode="valid")
@@ -905,24 +861,24 @@ def generate_training_loss_and_checkpoints():
     spc_15k_sm = np.convolve(spc_15k[2], np.ones(win) / win, mode="valid")
     spc_15k_ep = spc_15k[1][win - 1 :]
 
-    ax.plot(spc_15k_ep, spc_15k_sm, color="#B91C1C", linestyle=":", lw=1.5, label="SPC Legacy 15k Train Loss (MA)")
-    ax.plot(spc_15k[3], spc_15k[4], color="#B91C1C", marker="o", lw=2.0, label="SPC Legacy 15k Val Loss (overfit -> 0.401)")
-    ax.plot(spc_prop_ep, spc_prop_sm, color="#5B84B1", linestyle="--", lw=1.5, label="SPC Proper Train Loss (MA)")
-    ax.plot(spc_prop[3], spc_prop[4], color="#16365D", marker="s", lw=2.2, label="SPC Proper Val Loss (0.0032)")
-    _style_academic_ax(ax, "(b) Model SPC: Kurva Training vs Validation Loss", "Epoch", "Cross-Entropy Loss")
+    ax.plot(spc_15k_ep, spc_15k_sm, color="#B91C1C", linestyle=":", lw=1.5, label="SPC 15k Train")
+    ax.plot(spc_15k[3], spc_15k[4], color="#B91C1C", marker="o", lw=2.0, label="SPC 15k Val (0.401)")
+    ax.plot(spc_prop_ep, spc_prop_sm, color="#5B84B1", linestyle="--", lw=1.5, label="SPC Proper Train")
+    ax.plot(spc_prop[3], spc_prop[4], color="#16365D", marker="s", lw=2.2, label="SPC Proper Val (0.0032)")
+    _style_academic_ax(ax, "Loss Model SPC", "Epoch", "Loss")
     ax.set_xticks([1, 2, 3, 4, 5])
     ax.yaxis.set_minor_locator(AutoMinorLocator(2))
     leg = ax.legend(fontsize=8.6, frameon=True, loc="upper right", facecolor="white", framealpha=1)
     leg.get_frame().set_edgecolor("#111827")
 
-    # (c) NER F1
+    # F1 NER
     ax = axes[1, 0]
     f1_200 = [v * 100 for v in ner_200[5]]
     f1_prop = [v * 100 for v in ner_prop[5]]
-    ax.plot(ner_200[3], f1_200, color="#B91C1C", marker="o", lw=2.0, label="NER 200 Baseline (Final 97.81%)")
-    ax.plot(ner_prop[3], f1_prop, color="#16365D", marker="s", lw=2.2, label="NER Proper Split (Final 99.88%)")
+    ax.plot(ner_200[3], f1_200, color="#B91C1C", marker="o", lw=2.0, label="NER 200 (97.81%)")
+    ax.plot(ner_prop[3], f1_prop, color="#16365D", marker="s", lw=2.2, label="NER Proper (99.88%)")
     best_ep, best_val = ner_prop[3][-1], f1_prop[-1]
-    ax.scatter([best_ep], [best_val], s=190, color="#D97706", edgecolor="#111827", linewidth=0.8, marker="*", zorder=6, label="Best Ckpt: Step 500 (Ep 5.0)")
+    ax.scatter([best_ep], [best_val], s=190, color="#D97706", edgecolor="#111827", linewidth=0.8, marker="*", zorder=6, label="Best: Step 500")
     ax.annotate(
         f"Best: {best_val:.2f}%\n(Step 500)",
         xy=(best_ep, best_val), xytext=(best_ep - 1.15, best_val - 12),
@@ -930,22 +886,22 @@ def generate_training_loss_and_checkpoints():
         arrowprops=dict(arrowstyle="->", color="#111827", lw=1.2),
         bbox=dict(boxstyle="square,pad=0.3", fc="#FFFBEB", ec="#111827", lw=0.9),
     )
-    _style_academic_ax(ax, "(c) Model NER: Validation Seqeval F1-Score per Epoch", "Epoch", "F1-Score (%)")
+    _style_academic_ax(ax, "F1-Score Validasi NER", "Epoch", "F1-Score (%)")
     ax.set_xticks([1, 2, 3, 4, 5])
     ax.set_ylim(40, 104)
     ax.yaxis.set_minor_locator(AutoMinorLocator(2))
     leg = ax.legend(fontsize=8.6, frameon=True, loc="lower right", facecolor="white", framealpha=1)
     leg.get_frame().set_edgecolor("#111827")
 
-    # (d) SPC F1_match
+    # F1 SPC
     ax = axes[1, 1]
     sf1_15k = [v * 100 for v in spc_15k[5]]
     sf1_prop = [v * 100 for v in spc_prop[5]]
-    ax.plot(spc_15k[3], sf1_15k, color="#B91C1C", marker="o", lw=2.0, label="SPC Legacy 15k (Best 91.58%)")
-    ax.plot(spc_prop[3], sf1_prop, color="#16365D", marker="s", lw=2.2, label="SPC Proper Split (Best 99.95%)")
+    ax.plot(spc_15k[3], sf1_15k, color="#B91C1C", marker="o", lw=2.0, label="SPC 15k (91.58%)")
+    ax.plot(spc_prop[3], sf1_prop, color="#16365D", marker="s", lw=2.2, label="SPC Proper (99.95%)")
     best_idx = int(np.argmax(sf1_prop))
     s_best_ep, s_best_val = spc_prop[3][best_idx], sf1_prop[best_idx]
-    ax.scatter([s_best_ep], [s_best_val], s=190, color="#D97706", edgecolor="#111827", linewidth=0.8, marker="*", zorder=6, label="Best Ckpt: Step 4455 (Ep 3.0)")
+    ax.scatter([s_best_ep], [s_best_val], s=190, color="#D97706", edgecolor="#111827", linewidth=0.8, marker="*", zorder=6, label="Best: Step 4455")
     ax.annotate(
         f"Best: {s_best_val:.2f}%\n(Step 4455)",
         xy=(s_best_ep, s_best_val), xytext=(s_best_ep - 0.95, s_best_val - 7.5),
@@ -953,17 +909,13 @@ def generate_training_loss_and_checkpoints():
         arrowprops=dict(arrowstyle="->", color="#111827", lw=1.2),
         bbox=dict(boxstyle="square,pad=0.3", fc="#FFFBEB", ec="#111827", lw=0.9),
     )
-    _style_academic_ax(ax, "(d) Model SPC: Validation F1-Match per Epoch", "Epoch", "F1-Match (%)")
+    _style_academic_ax(ax, "F1-Match Validasi SPC", "Epoch", "F1-Match (%)")
     ax.set_xticks([1, 2, 3, 4, 5])
     ax.set_ylim(75, 103)
     ax.yaxis.set_minor_locator(AutoMinorLocator(2))
     leg = ax.legend(fontsize=8.6, frameon=True, loc="lower right", facecolor="white", framealpha=1)
     leg.get_frame().set_edgecolor("#111827")
 
-    fig.suptitle(
-        "Kurva Pelatihan & Pemilihan Checkpoint Terbaik (Sumber: models/*/trainer_state.json Aktual)",
-        fontsize=13, fontweight="bold", color="#111827", y=1.01,
-    )
     plt.tight_layout()
     out_path = GAMBAR_DIR / "training_loss_and_checkpoints.png"
     fig.savefig(out_path, dpi=300, bbox_inches="tight", facecolor="white")
