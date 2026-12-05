@@ -934,8 +934,96 @@ def extract_ui_preview():
     print(f"Saved {out_path}")
 
 
+def generate_dual_indobert_architecture():
+    """Rebuild dual_indobert_architecture.png keeping its exact colors/generic layout while fixing all arrows."""
+    def encoder_block(prefix: str, idx: int) -> str:
+        return f"""
+        <div id="{prefix}_blk{idx}" style="border-radius:6px; overflow:hidden; border:1px solid #334155;">
+          <div style="background:#4A6B8A; color:#ffffff; font-size:10.5px; padding:4px 0; text-align:center;">Add &amp; Norm</div>
+          <div style="background:#173B66; color:#ffffff; font-size:12px; font-weight:700; padding:8px 0; text-align:center;">Multi-Head Self-Attention</div>
+          <div style="background:#4A6B8A; color:#ffffff; font-size:10.5px; padding:4px 0; text-align:center;">Add &amp; Norm</div>
+          <div style="background:#387CC0; color:#ffffff; font-size:12px; font-weight:700; padding:8px 0; text-align:center;">Feed-Forward Network</div>
+        </div>"""
+
+    def col_html(prefix: str, subtitle: str, input_lbl: str, pool_lbl: str, pool_bg: str, pool_fg: str, out_lbl: str, out_note: str, mult_side: str) -> str:
+        mult_pos = "left:-34px;" if mult_side == "left" else "right:-34px;"
+        return f"""
+      <div style="display:flex; flex-direction:column; align-items:center; width:340px;">
+        <div style="font-family:Georgia,serif; font-size:14px; font-weight:700; color:#1E3A5F; margin-bottom:10px;">{subtitle}</div>
+
+        <div id="{prefix}_in" style="width:100%; background:#E2E9F1; border:1.2px solid #94A3B8; border-radius:7px; padding:12px 0; text-align:center; font-size:12.5px; font-weight:700; color:#0F172A; margin-bottom:20px;">{input_lbl}</div>
+
+        <div id="{prefix}_tok" style="width:100%; background:#B5C7DC; border:1.2px solid #7A94B3; border-radius:7px; padding:12px 0; text-align:center; font-size:12.5px; font-weight:700; color:#0F172A; margin-bottom:20px;">Tokenizer (WordPiece)</div>
+
+        <div id="{prefix}_emb" style="width:100%; background:#2F5D8A; border-radius:7px; padding:12px 0; text-align:center; font-size:12.5px; font-weight:700; color:#ffffff; margin-bottom:22px;">Embedding Layer</div>
+
+        <div id="{prefix}_enc" style="position:relative; width:100%; border:1.8px dashed #1E293B; border-radius:8px; padding:10px 16px 14px 16px; background:#ffffff; margin-bottom:22px;">
+          <div style="text-align:center; font-family:Georgia,serif; font-size:13px; font-weight:700; color:#0F172A; margin-bottom:10px;">IndoBERT Encoder</div>
+          <div style="position:absolute; top:50%; {mult_pos} transform:translateY(-50%) rotate(-90deg); font-size:15px; font-weight:700; color:#0F172A;">&times;12</div>
+          {encoder_block(prefix, 1)}
+          <div style="height:16px;"></div>
+          {encoder_block(prefix, 2)}
+        </div>
+
+        <div id="{prefix}_pool" style="width:100%; background:{pool_bg}; border-radius:7px; padding:12px 0; text-align:center; font-size:12.5px; font-weight:700; color:{pool_fg}; margin-bottom:20px;">{pool_lbl}</div>
+
+        <div id="{prefix}_lin" style="width:100%; background:#162544; border-radius:7px; padding:12px 0; text-align:center; font-size:12.5px; font-weight:700; color:#ffffff; margin-bottom:20px;">Linear Layer</div>
+
+        <div id="{prefix}_soft" style="width:100%; background:#58875B; border-radius:7px; padding:12px 0; text-align:center; font-size:12.5px; font-weight:700; color:#ffffff; margin-bottom:20px;">Softmax</div>
+
+        <div id="{prefix}_out" style="width:100%; background:#162544; border-radius:7px; padding:12px 0; text-align:center; font-size:12.5px; font-weight:700; color:#ffffff;">{out_lbl}</div>
+
+        <div style="font-size:11px; font-style:italic; color:#475569; margin-top:6px;">{out_note}</div>
+      </div>"""
+
+    left_col = col_html("ner", "Named Entity Recognition", "Input Text", "All Token Hidden States", "#4A6B8A", "#ffffff", "Entity Labels", "per token", "left")
+    right_col = col_html("spc", "Sentence Pair Classification", "Input Sentence Pair", "[CLS] Representation", "#CE9B43", "#0F172A", "MATCH / NO_MATCH", "per sequence", "right")
+
+    html_body = f"""
+<div id="canvas" class="canvas" style="width: 880px; padding: 14px 40px;">
+  <div style="text-align:center; font-family:Georgia,serif; font-size:20px; font-weight:700; color:#0F172A; margin-bottom:18px;">
+    Dual IndoBERT Architecture
+  </div>
+
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; position:relative;">
+    {left_col}
+    <div style="position:absolute; left:50%; top:0; bottom:10px; border-left:1px dotted #CBD5E1;"></div>
+    {right_col}
+  </div>
+
+  <div style="text-align:center; font-size:11.5px; font-style:italic; color:#64748B; margin-top:20px;">
+    BERT-base &nbsp;&middot;&nbsp; 12 Layers &nbsp;&middot;&nbsp; 768 Hidden &nbsp;&middot;&nbsp; 12 Attention Heads
+  </div>
+</div>
+
+<script>
+window.EDGES = [
+  {{ from: 'ner_in', to: 'ner_tok', type: 'vstep' }},
+  {{ from: 'ner_tok', to: 'ner_emb', type: 'vstep' }},
+  {{ from: 'ner_emb', to: 'ner_enc', type: 'vstep' }},
+  {{ from: 'ner_blk1', to: 'ner_blk2', type: 'vstep' }},
+  {{ from: 'ner_enc', to: 'ner_pool', type: 'vstep' }},
+  {{ from: 'ner_pool', to: 'ner_lin', type: 'vstep' }},
+  {{ from: 'ner_lin', to: 'ner_soft', type: 'vstep' }},
+  {{ from: 'ner_soft', to: 'ner_out', type: 'vstep' }},
+
+  {{ from: 'spc_in', to: 'spc_tok', type: 'vstep' }},
+  {{ from: 'spc_tok', to: 'spc_emb', type: 'vstep' }},
+  {{ from: 'spc_emb', to: 'spc_enc', type: 'vstep' }},
+  {{ from: 'spc_blk1', to: 'spc_blk2', type: 'vstep' }},
+  {{ from: 'spc_enc', to: 'spc_pool', type: 'vstep' }},
+  {{ from: 'spc_pool', to: 'spc_lin', type: 'vstep' }},
+  {{ from: 'spc_lin', to: 'spc_soft', type: 'vstep' }},
+  {{ from: 'spc_soft', to: 'spc_out', type: 'vstep' }},
+];
+</script>
+"""
+    _render_html_to_png(html_body, GAMBAR_DIR / "dual_indobert_architecture.png", width=980, height=1200)
+
+
 def main():
     GAMBAR_DIR.mkdir(parents=True, exist_ok=True)
+    generate_dual_indobert_architecture()
     generate_flowchart_dataset_training()
     generate_flowchart_end_to_end()
     generate_demo_stage1_ner()
