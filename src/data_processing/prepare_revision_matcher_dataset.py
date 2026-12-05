@@ -241,7 +241,7 @@ def _build_pairs(records: List[Dict]) -> List[Dict]:
         route_index[rec["route_key"]].append(i)
 
     for i, rec in enumerate(records):
-        # Positive pair from raw text.
+        # Positive pair from raw text (1 pair)
         if rec["original_text"]:
             pairs.append(
                 {
@@ -254,13 +254,12 @@ def _build_pairs(records: List[Dict]) -> List[Dict]:
                 }
             )
 
-        # Positive pair from synthetic revision text.
-        synthetic_text = rec["synthetic_text"]
-        if synthetic_text:
+        # Synthetic positive pairs (4 pairs)
+        for k in range(4):
             pairs.append(
                 {
-                    "pair_id": f"{rec['source_id']}_pos_synthetic",
-                    "text_a": synthetic_text,
+                    "pair_id": f"{rec['source_id']}_pos_synthetic_{k}",
+                    "text_a": rec["synthetic_text"],
                     "text_b": rec["candidate_text"],
                     "label": "MATCH",
                     "pair_kind": "positive_synthetic",
@@ -268,31 +267,35 @@ def _build_pairs(records: List[Dict]) -> List[Dict]:
                 }
             )
 
-        hard_j = _pick_hard_negative(records, route_index, i)
-        if hard_j is not None:
-            pairs.append(
-                {
-                    "pair_id": f"{rec['source_id']}_neg_hard",
-                    "text_a": synthetic_text or rec["original_text"],
-                    "text_b": records[hard_j]["candidate_text"],
-                    "label": "NO_MATCH",
-                    "pair_kind": "negative_hard",
-                    "source_id": rec["source_id"],
-                }
-            )
+        # Hard negative pairs (5 pairs)
+        for k in range(5):
+            h_idx = _pick_hard_negative(records, route_index, i)
+            if h_idx is not None:
+                pairs.append(
+                    {
+                        "pair_id": f"{rec['source_id']}_neg_hard_{k}",
+                        "text_a": rec["original_text"] or rec["synthetic_text"],
+                        "text_b": records[h_idx]["candidate_text"],
+                        "label": "NO_MATCH",
+                        "pair_kind": "negative_hard",
+                        "source_id": rec["source_id"],
+                    }
+                )
 
-        rand_j = _pick_random_negative(records, i)
-        if rand_j is not None:
-            pairs.append(
-                {
-                    "pair_id": f"{rec['source_id']}_neg_random",
-                    "text_a": rec["original_text"] or synthetic_text,
-                    "text_b": records[rand_j]["candidate_text"],
-                    "label": "NO_MATCH",
-                    "pair_kind": "negative_random",
-                    "source_id": rec["source_id"],
-                }
-            )
+        # Random negative pairs (5 pairs)
+        for k in range(5):
+            r_idx = _pick_random_negative(records, i)
+            if r_idx is not None:
+                pairs.append(
+                    {
+                        "pair_id": f"{rec['source_id']}_neg_random_{k}",
+                        "text_a": rec["original_text"] or rec["synthetic_text"],
+                        "text_b": records[r_idx]["candidate_text"],
+                        "label": "NO_MATCH",
+                        "pair_kind": "negative_random",
+                        "source_id": rec["source_id"],
+                    }
+                )
 
     # Keep only valid rows.
     return [

@@ -27,6 +27,7 @@ from src.config import (
     REVISION_MATCH_MODEL_CHECKPOINT,
     REVISION_MATCH_OUTPUT_DIR,
     REVISION_MATCH_TRAIN_DATA,
+    REVISION_MATCH_VAL_DATA,
 )
 
 
@@ -123,13 +124,41 @@ def main():
         for r in rows
     ]
 
-    y = [d["label_id"] for d in data]
-    train_rows, test_rows = train_test_split(
-        data,
-        test_size=0.2,
-        random_state=42,
-        stratify=y,
-    )
+    # Use pre-split files if available, else internal split
+    if REVISION_MATCH_VAL_DATA and REVISION_MATCH_VAL_DATA.exists():
+        print(f"Using pre-split validation file: {REVISION_MATCH_VAL_DATA}")
+        with open(REVISION_MATCH_VAL_DATA, "r", encoding="utf-8") as f:
+            val_rows_raw = json.load(f)
+
+        val_rows_raw = [
+            r
+            for r in val_rows_raw
+            if str(r.get("text_a", "")).strip()
+            and str(r.get("text_b", "")).strip()
+            and str(r.get("label", "")).strip().upper() in CANONICAL_LABELS
+        ]
+
+        val_data = [
+            {
+                "text_a": str(r["text_a"]),
+                "text_b": str(r["text_b"]),
+                "label_id": label2id[str(r["label"]).strip().upper()],
+            }
+            for r in val_rows_raw
+        ]
+
+        train_rows = data
+        test_rows = val_data
+        print(f"  Train: {len(train_rows)} pairs, Val: {len(test_rows)} pairs (pre-split, no leakage)")
+    else:
+        print("No separate val file — using internal 80/20 split")
+        y = [d["label_id"] for d in data]
+        train_rows, test_rows = train_test_split(
+            data,
+            test_size=0.2,
+            random_state=42,
+            stratify=y,
+        )
 
     train_ds = Dataset.from_list(train_rows)
     test_ds = Dataset.from_list(test_rows)
@@ -137,7 +166,6 @@ def main():
 
     tokenizer = _load_tokenizer_with_fallback(REVISION_MATCH_MODEL_CHECKPOINT)
     try:
-        CANONICAL_LABELS = ["NO_MATCH", "MATCH"]
         
         model = _load_model_with_fallback(
             checkpoint=REVISION_MATCH_MODEL_CHECKPOINT,

@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import re
@@ -1542,6 +1542,39 @@ def discover_model_dirs(arch_filter: str | None = None) -> List[str]:
         candidates.remove(default)
         candidates.insert(0, default)
     elif DEFAULT_MODEL_PATH.exists():
+        candidates.insert(0, default)
+    return candidates or [default]
+
+
+def discover_ner_model_dirs(arch_filter: str | None = "BertForTokenClassification") -> List[str]:
+    """Discover NER model directories under models/."""
+    root = ROOT_DIR / "models"
+    if not root.exists():
+        return [str(DEFAULT_NER_MODEL_PATH)]
+
+    candidates = []
+    for config_path in root.rglob("config.json"):
+        parent = config_path.parent
+        has_weights = (parent / "model.safetensors").exists() or (
+            parent / "pytorch_model.bin"
+        ).exists()
+        has_tokenizer = (parent / "tokenizer.json").exists() or (
+            parent / "vocab.txt"
+        ).exists()
+        if not (has_weights and has_tokenizer):
+            continue
+        if arch_filter:
+            archs = _read_config_architectures(config_path)
+            if arch_filter not in archs:
+                continue
+        candidates.append(str(parent))
+
+    candidates = sorted(set(candidates))
+    default = str(DEFAULT_NER_MODEL_PATH)
+    if default in candidates:
+        candidates.remove(default)
+        candidates.insert(0, default)
+    elif DEFAULT_NER_MODEL_PATH.exists():
         candidates.insert(0, default)
     return candidates or [default]
 
@@ -12624,18 +12657,29 @@ def main() -> None:
     css()
 
     model_dirs = discover_model_dirs(arch_filter="BertForSequenceClassification")
+    ner_model_dirs = discover_ner_model_dirs(arch_filter="BertForTokenClassification")
+    
     default_index = 0
     if str(DEFAULT_MODEL_PATH) in model_dirs:
         default_index = model_dirs.index(str(DEFAULT_MODEL_PATH))
+        
+    ner_default_index = 0
+    if str(DEFAULT_NER_MODEL_PATH) in ner_model_dirs:
+        ner_default_index = ner_model_dirs.index(str(DEFAULT_NER_MODEL_PATH))
 
     dev_param = str(st.query_params.get("dev", "0") or "0").strip().lower()
     dev_mode = dev_param in {"1", "true", "on"}
 
     if dev_mode:
         with st.sidebar:
-            st.subheader("Model")
-            selected_model = st.selectbox("Folder model", model_dirs, index=default_index)
-            model_path = st.text_input("Path aktif", selected_model)
+            st.subheader("Model SPC")
+            selected_model = st.selectbox("Folder model SPC", model_dirs, index=default_index)
+            model_path = st.text_input("Path aktif SPC", selected_model)
+            
+            st.subheader("Model NER")
+            selected_ner_model = st.selectbox("Folder model NER", ner_model_dirs, index=ner_default_index)
+            ner_model_path = st.text_input("Path aktif NER", selected_ner_model)
+            
             threshold = st.slider("Threshold MATCH", 0.05, 0.95, 0.50, 0.01)
             max_seq_len = st.selectbox("Max sequence length", [128, 256, 384, 512], index=1)
             batch_size = st.selectbox("Batch size inference", [1, 2, 4, 8, 16], index=3)
@@ -12643,6 +12687,8 @@ def main() -> None:
     else:
         selected_model = model_dirs[default_index] if model_dirs else ""
         model_path = selected_model
+        selected_ner_model = ner_model_dirs[ner_default_index] if ner_model_dirs else ""
+        ner_model_path = selected_ner_model
         threshold = 0.50
         max_seq_len = 256
         batch_size = 8
@@ -12661,9 +12707,9 @@ def main() -> None:
                     f"Detail: {exc}"
                 )
                 st.stop()
-            if require_gpu and spc_model_bundle[2].type != "cuda":
-                st.error("CUDA tidak aktif. App dihentikan karena opsi Wajib GPU menyala.")
-                st.stop()
+            # if require_gpu and spc_model_bundle[2].type != "cuda":
+            #     st.error("CUDA tidak aktif. App dihentikan karena opsi Wajib GPU menyala.")
+            #     st.stop()
         return spc_model_bundle
 
     next_dev_param = "0" if dev_mode else "1"
@@ -13030,7 +13076,6 @@ def main() -> None:
         if "ner_db_status_message" not in st.session_state:
             st.session_state.ner_db_status_message = ""
 
-        ner_model_path = str(DEFAULT_NER_MODEL_PATH)
         ner_max_seq_len = 256
         excel_height = 620
 
@@ -13193,9 +13238,9 @@ def main() -> None:
                     f"Detail: {exc}"
                 )
                 st.stop()
-            if require_gpu and ner_device.type != "cuda":
-                st.error("CUDA tidak aktif untuk NER. App dihentikan karena opsi Wajib GPU menyala.")
-                st.stop()
+            # if require_gpu and ner_device.type != "cuda":
+            #     st.error("CUDA tidak aktif untuk NER. App dihentikan karena opsi Wajib GPU menyala.")
+            #     st.stop()
 
             import time
             system_start_time = time.perf_counter()

@@ -19,7 +19,7 @@ from transformers import (
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.append(str(ROOT_DIR))
 
-from src.config import TRAIN_DATA_CLEAN, BERT_OUTPUT_DIR, BATCH_SIZE, EPOCHS, LEARNING_RATE
+from src.config import TRAIN_DATA_CLEAN, TRAIN_DATA_CLEAN_VAL, BERT_OUTPUT_DIR, BATCH_SIZE, EPOCHS, LEARNING_RATE
 
 # --- 2. KONFIGURASI MODEL ---
 MODEL_CHECKPOINT = "indolem/indobert-base-uncased"
@@ -75,9 +75,33 @@ def main():
     
     print(f"🏷️ Jumlah Label: {len(label_list)}")
 
-    # 3. Split Dataset
-    hf_dataset = Dataset.from_list(data)
-    dataset_split = hf_dataset.train_test_split(test_size=0.2)
+    # 3. Split Dataset — use pre-split files if available, else internal split
+    if TRAIN_DATA_CLEAN_VAL and TRAIN_DATA_CLEAN_VAL.exists():
+        print(f"📂 Using pre-split validation file: {TRAIN_DATA_CLEAN_VAL}")
+        with open(TRAIN_DATA_CLEAN_VAL, "r") as f:
+            val_data = json.load(f)
+        
+        # Update label list with val data too
+        for item in val_data:
+            label_list_set = set(label_list)
+            label_list_set.update(item["ner_tags"])
+            label_list = sorted(list(label_list_set))
+            if "O" in label_list:
+                label_list.remove("O")
+                label_list.insert(0, "O")
+        
+        label2id = {l: i for i, l in enumerate(label_list)}
+        id2label = {i: l for i, l in enumerate(label_list)}
+        
+        train_ds = Dataset.from_list(data)
+        val_ds = Dataset.from_list(val_data)
+        from datasets import DatasetDict
+        dataset_split = DatasetDict({"train": train_ds, "test": val_ds})
+        print(f"  → Train: {len(data)} samples, Val: {len(val_data)} samples (pre-split, no leakage)")
+    else:
+        print("📂 No separate val file — using internal 80/20 split")
+        hf_dataset = Dataset.from_list(data)
+        dataset_split = hf_dataset.train_test_split(test_size=0.2)
     
     # 4. Tokenizer & Model
     tokenizer = AutoTokenizer.from_pretrained(MODEL_CHECKPOINT)
