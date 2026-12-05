@@ -168,8 +168,23 @@ Pengujian lanjutan pada skenario informal di luar distribusi ([`test_ner_august.
 3. **Format Shift & Context Overload (SPC):** Pada `spc_train_proper.json`, `text_b` berformat ringkasan 9-field (`RO_DATE: ...`), sedangkan UI inferensi ([`stage2_pair_visual_test.py`](stage2_pair_visual_test.py)) memasangkan dua chat mentah (`order_state_text` vs `incoming_text`). Selain itu, pesan susulan yang mengulang penuh template order awal cenderung memicu *False Negative*.
 
 #### 3.3 Prototipe Fungsional (Streamlit & Export Excel)
-Kedua model diintegrasikan ke antarmuka uji fungsional [`stage2_pair_visual_test.py`](stage2_pair_visual_test.py) untuk ekstraksi batch, validasi *slot conflict*, dan ekspor spreadsheet terstruktur:
+Alur prototipe di [`stage2_pair_visual_test.py`](stage2_pair_visual_test.py) memisahkan peran kedua model secara eksplisit pada data uji nyata:
 
+1. **Ekstraksi Data Mentah → Tabel Terstruktur (*Tugas Model 1: IndoBERT NER*):** Pengguna mem-*paste* pesan WhatsApp mentah apa adanya (lengkap dengan *typo* seperti `Loksi`/`Drivr` dan kalimat *noise*). **Model 1** mengekstraksi 10 atribut entitas dan mengekspansi kuota (`5 UNIT`, `7 UNIT`) menjadi baris tabel terstruktur (`TERISI` vs `KOSONG`).
+<div align="center">
+  <img src="gambar/demo_stage1_ner_extraction.png" alt="Demo Tugas Model 1 — Ekstraksi Data Mentah ke Tabel Terstruktur" width="920" />
+</div>
+
+<br />
+
+2. **Rekonsiliasi Pesan Susulan → Merge Order Induk (*Tugas Model 2: IndoBERT SPC*):** Ketika pesan susulan masuk, **Model 2** memasangkannya dengan order induk berstatus `KOSONG` (`MATCH`, `p_match = 99.94%`), lalu *rule guard* menyaring unit duplikat (`Rifai`) dan mengisi 4 slot kosong (`Deni`, `Arif`, `Parto`, `Heri`) hingga lengkap `5/5`.
+<div align="center">
+  <img src="gambar/demo_stage2_spc_reconciliation.png" alt="Demo Tugas Model 2 — Rekonsiliasi Pesan Susulan ke Order Induk" width="920" />
+</div>
+
+<br />
+
+3. **Tampilan Antarmuka Web & Output Excel:** Seluruh hasil ekstraksi dan rekonsiliasi disajikan dalam pratinjau tabel interaktif Streamlit dan siap diunduh ke format `.xlsx`.
 <div align="center">
   <img src="gambar/ui_streamlit_preview.png" alt="Streamlit UI & Excel Output Preview" width="880" />
 </div>

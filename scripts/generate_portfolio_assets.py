@@ -615,6 +615,338 @@ def generate_training_loss_and_checkpoints():
     print(f"Saved {out_path}")
 
 
+def _render_order_table(
+    ax,
+    x: float,
+    y_top: float,
+    w: float,
+    row_h: float,
+    headers: list[str],
+    col_widths: list[float],
+    rows: list[list[str]],
+    status_col: int = -1,
+    font_size: float = 7.4,
+):
+    """Draw a crisp structured table on an axis using normalized coordinates."""
+    # Header row
+    cur_x = x
+    for col_idx, (hdr, cw) in enumerate(zip(headers, col_widths)):
+        cell = mpatches.Rectangle((cur_x, y_top - row_h), cw, row_h, facecolor=NAVY, edgecolor="#94A3B8", linewidth=0.7, zorder=4)
+        ax.add_patch(cell)
+        ax.text(
+            cur_x + cw / 2,
+            y_top - row_h / 2,
+            hdr,
+            ha="center",
+            va="center",
+            fontsize=font_size,
+            fontweight="bold",
+            color="white",
+            zorder=5,
+        )
+        cur_x += cw
+
+    # Body rows
+    for r_idx, row in enumerate(rows):
+        ry = y_top - (r_idx + 2) * row_h
+        status_val = row[status_col] if 0 <= status_col < len(row) else ""
+        if "BARU" in status_val:
+            row_bg = "#DCFCE7"
+            status_fg = "#166534"
+        elif "KOSONG" in status_val:
+            row_bg = "#FEF9C3"
+            status_fg = "#92400E"
+        else:
+            row_bg = "#F8FAFC" if r_idx % 2 == 0 else "#FFFFFF"
+            status_fg = "#0F172A"
+
+        cur_x = x
+        for c_idx, (val, cw) in enumerate(zip(row, col_widths)):
+            cell_bg = row_bg
+            fg = status_fg if c_idx == status_col else NAVY
+            fw = "bold" if c_idx == status_col else "normal"
+            cell = mpatches.Rectangle((cur_x, ry), cw, row_h, facecolor=cell_bg, edgecolor="#CBD5E1", linewidth=0.6, zorder=4)
+            ax.add_patch(cell)
+            ax.text(
+                cur_x + cw / 2,
+                ry + row_h / 2,
+                val,
+                ha="center",
+                va="center",
+                fontsize=font_size - 0.3,
+                fontweight=fw,
+                color=fg,
+                zorder=5,
+            )
+            cur_x += cw
+
+
+def generate_demo_stage1_ner():
+    """Visual proof of Model 1 (IndoBERT NER): full pasted raw chat -> structured table."""
+    ner_path = ROOT_DIR / "tmp/analytics_state/latest_ner_eval.json"
+    if not ner_path.exists():
+        print("latest_ner_eval.json not found; skipping Stage 1 demo.")
+        return
+
+    ner_data = json.loads(ner_path.read_text(encoding="utf-8-sig"))
+    recs_c1 = [r for r in ner_data["records"] if r.get("_chunk") == 1]
+    recs_c2 = [r for r in ner_data["records"] if r.get("_chunk") == 2]
+    recs = recs_c1 + recs_c2
+
+    raw_paste = recs_c1[0]["_source"].strip() + "\n\n" + recs_c2[0]["_source"].strip()
+
+    fig, ax = plt.subplots(figsize=(15.5, 7.6))
+    ax.set_xlim(0, 1.0)
+    ax.set_ylim(0, 1.0)
+    ax.axis("off")
+    fig.patch.set_facecolor("white")
+
+    ax.text(
+        0.5, 0.96,
+        "Tugas Model 1 (IndoBERT NER): Ekstraksi Data Mentah WhatsApp -> Tabel Terstruktur",
+        ha="center", va="center", fontsize=13.5, fontweight="bold", color=NAVY,
+    )
+    ax.text(
+        0.5, 0.922,
+        "Input murni dari data uji (tmp/analytics_state/latest_ner_eval.json): mengatasi typo ('Loksi', 'Drivr'), kalimat noise, & ekspansi kuota unit",
+        ha="center", va="center", fontsize=9.2, color=SLATE,
+    )
+
+    # Left Card: Full Pasted Raw WhatsApp Input
+    _draw_box(
+        ax, 0.015, 0.05, 0.315, 0.82,
+        "1. Input Mentah Di-Paste User (2 Blok Order)",
+        "",
+        facecolor="#F8FAFC", edgecolor=SLATE, header_fill=SLATE, title_fs=9.5,
+    )
+    ax.text(
+        0.028, 0.795,
+        raw_paste,
+        ha="left", va="top",
+        fontsize=7.6,
+        family="monospace",
+        color=NAVY,
+        linespacing=1.42,
+        zorder=5,
+    )
+
+    # Middle Badge Arrow: Model 1
+    _arrow(ax, 0.335, 0.46, 0.425, 0.46, color=BLUE, lw=2.4)
+    ax.text(
+        0.38, 0.56,
+        "MODEL 1\nIndoBERT NER\n+ BIO Post-Proc\n\nChunk #1: 24.4 ms\nChunk #2: 17.5 ms",
+        ha="center", va="center",
+        fontsize=8.0, fontweight="bold", color=BLUE,
+        bbox=dict(boxstyle="round,pad=0.35", fc="#EFF6FF", ec=BLUE, lw=1.3),
+        zorder=6,
+    )
+
+    # Right Card: Structured Table Output (12 rows)
+    _draw_box(
+        ax, 0.43, 0.05, 0.555, 0.82,
+        "2. Hasil Ekstraksi Terstruktur di Sistem (12 Baris dari 5 + 7 Unit)",
+        "",
+        facecolor="#FFFFFF", edgecolor=BLUE, header_fill=BLUE, title_fs=9.5,
+    )
+
+    headers = ["No", "Tgl RO", "Muat", "Pickup", "Tujuan", "No. Plat", "Truk", "Driver", "Kontak", "Status"]
+    col_widths = [0.026, 0.068, 0.038, 0.068, 0.072, 0.064, 0.036, 0.058, 0.066, 0.044]
+    # Scale col_widths cleanly to 0.535
+    total_cw = sum(col_widths)
+    col_widths = [cw * (0.535 / total_cw) for cw in col_widths]
+
+    table_rows = []
+    for r in recs:
+        drv = str(r.get("Driver", "") or "-")
+        status = "TERISI" if drv != "-" else "KOSONG"
+        pickup = str(r.get("Pickup", "") or "-")
+        if len(pickup) > 10:
+            pickup = pickup[:9] + "."
+        table_rows.append([
+            str(r.get("No.", "")),
+            str(r.get("Tgl RO", "") or "-"),
+            str(r.get("Tgl Muat", "") or "-"),
+            pickup,
+            str(r.get("Tujuan", "") or "-"),
+            str(r.get("No. Plat", "") or "-"),
+            str(r.get("Type Truck", "") or "-"),
+            drv,
+            str(r.get("Kontak Driver", "") or "-"),
+            status,
+        ])
+
+    _render_order_table(
+        ax,
+        x=0.44,
+        y_top=0.80,
+        w=0.535,
+        row_h=0.053,
+        headers=headers,
+        col_widths=col_widths,
+        rows=table_rows,
+        status_col=9,
+        font_size=7.3,
+    )
+
+    ax.text(
+        0.708, 0.075,
+        "Kuota 5 UNIT & 7 UNIT otomatis diekspansi -> unit belum terisi ditandai KOSONG untuk diisi Model 2",
+        ha="center", va="center", fontsize=7.8, fontweight="bold", color=SLATE, zorder=5,
+    )
+
+    out_path = GAMBAR_DIR / "demo_stage1_ner_extraction.png"
+    fig.savefig(out_path, dpi=300, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    print(f"Saved {out_path}")
+
+
+def generate_demo_stage2_spc():
+    """Visual proof of Model 2 (IndoBERT SPC): open order + follow-up chat -> merged table."""
+    s2_path = ROOT_DIR / "tmp/analytics_state/latest_stage2_match.json"
+    if not s2_path.exists():
+        print("latest_stage2_match.json not found; skipping Stage 2 demo.")
+        return
+
+    s2_data = json.loads(s2_path.read_text(encoding="utf-8-sig"))
+    rec = [x for x in s2_data["rows"] if x.get("predicted_label") == "MATCH"][0]
+
+    incoming_raw = str(rec["incoming_text"]).strip()
+    p_match = float(rec["p_match"])
+    cand_rows = rec["candidate_source_rows"]
+    after_rows = rec["after_rows"]
+
+    fig, ax = plt.subplots(figsize=(15.5, 8.2))
+    ax.set_xlim(0, 1.0)
+    ax.set_ylim(0, 1.0)
+    ax.axis("off")
+    fig.patch.set_facecolor("white")
+
+    ax.text(
+        0.5, 0.96,
+        "Tugas Model 2 (IndoBERT SPC): Rekonsiliasi Pesan Susulan ke Order Induk",
+        ha="center", va="center", fontsize=13.5, fontweight="bold", color=NAVY,
+    )
+    ax.text(
+        0.5, 0.924,
+        "Contoh nyata dari data uji sistem (tmp/analytics_state/latest_stage2_match.json): mencocokkan pesan susulan & mengisi slot kosong",
+        ha="center", va="center", fontsize=9.2, color=SLATE,
+    )
+
+    # Top-Left: Open Order Induk (Before Merge)
+    _draw_box(
+        ax, 0.015, 0.59, 0.44, 0.29,
+        "1A. Order Induk Terbuka di DB (Before Merge: 1/5 Terisi)",
+        "",
+        facecolor="#FFFFFF", edgecolor=AMBER, header_fill=NAVY_MID, title_fs=9.1,
+    )
+    hdrs = ["No", "Tgl RO", "Muat", "Pickup", "Tujuan", "No. Plat", "Driver", "Status"]
+    cw_left = [0.025, 0.068, 0.036, 0.056, 0.068, 0.062, 0.052, 0.053]
+    tot_l = sum(cw_left)
+    cw_left = [c * (0.42 / tot_l) for c in cw_left]
+
+    before_tbl = []
+    for r in cand_rows:
+        before_tbl.append([
+            str(r.get("No.", "")),
+            str(r.get("Tgl RO", "") or "-"),
+            str(r.get("Tgl Muat", "") or "-"),
+            str(r.get("Pickup", "") or "-"),
+            str(r.get("Tujuan", "") or "-"),
+            str(r.get("No. Plat", "") or "-"),
+            str(r.get("Driver", "") or "-"),
+            "KOSONG" if "KOSONG" in str(r.get("Status", "")) else "TERISI",
+        ])
+    _render_order_table(ax, 0.025, 0.815, 0.42, 0.034, hdrs, cw_left, before_tbl, status_col=7, font_size=7.0)
+
+    # Bottom-Left: Full Incoming Follow-Up Chat (split cleanly into 2 columns inside box)
+    _draw_box(
+        ax, 0.015, 0.04, 0.44, 0.52,
+        "1B. Pesan Susulan Mentah Masuk (Full Text Di-Paste)",
+        "",
+        facecolor="#F8FAFC", edgecolor=SLATE, header_fill=SLATE, title_fs=9.1,
+    )
+    inc_lines = incoming_raw.splitlines()
+    split_idx = next((i for i, ln in enumerate(inc_lines) if "16:00" in ln), len(inc_lines) // 2)
+    col1_txt = "\n".join(inc_lines[:split_idx])
+    col2_txt = "(lanjutan pesan yang sama...)\n\n" + "\n".join(inc_lines[split_idx:])
+    ax.text(
+        0.025, 0.495,
+        col1_txt,
+        ha="left", va="top",
+        fontsize=6.9,
+        family="monospace",
+        color=NAVY,
+        linespacing=1.32,
+        zorder=5,
+    )
+    ax.plot([0.255, 0.255], [0.065, 0.49], color="#CBD5E1", linestyle="--", lw=1.0, zorder=4)
+    ax.text(
+        0.265, 0.495,
+        col2_txt,
+        ha="left", va="top",
+        fontsize=6.9,
+        family="monospace",
+        color=NAVY,
+        linespacing=1.32,
+        zorder=5,
+    )
+
+    # Middle: Model 2 SPC Decision Arrow
+    _arrow(ax, 0.46, 0.48, 0.575, 0.48, color=TEAL, lw=2.5)
+    ax.text(
+        0.517, 0.62,
+        f"MODEL 2\nIndoBERT SPC\n(Cross-Encoder)\n\nLabel: MATCH\np_match: {p_match*100:.2f}%\n\nRule Guard:\n- 1 Duplikat (Rifai)\n  diabaikan\n- Isi 4 slot kosong",
+        ha="center", va="center",
+        fontsize=7.8, fontweight="bold", color="#065F46",
+        bbox=dict(boxstyle="round,pad=0.35", fc="#ECFDF5", ec=TEAL, lw=1.4),
+        zorder=6,
+    )
+
+    # Right: After Merge Order Table (5/5 Complete)
+    _draw_box(
+        ax, 0.58, 0.14, 0.405, 0.74,
+        "2. Hasil Rekonsiliasi di Sistem (After Merge: 5/5 Terisi)",
+        "",
+        facecolor="#FFFFFF", edgecolor=TEAL, header_fill=TEAL, title_fs=9.2,
+    )
+    cw_right = [0.024, 0.060, 0.036, 0.048, 0.058, 0.056, 0.044, 0.059]
+    tot_r = sum(cw_right)
+    cw_right = [c * (0.385 / tot_r) for c in cw_right]
+
+    after_tbl = []
+    for r in after_rows:
+        st_raw = str(r.get("Status", ""))
+        st_lbl = "BARU (MERGE)" if st_raw == "BARU" else st_raw
+        after_tbl.append([
+            str(r.get("No.", "")),
+            str(r.get("Tgl RO", "") or "-"),
+            str(r.get("Tgl Muat", "") or "-"),
+            str(r.get("Pickup", "") or "-"),
+            str(r.get("Tujuan", "") or "-"),
+            str(r.get("No. Plat", "") or "-"),
+            str(r.get("Driver", "") or "-"),
+            st_lbl,
+        ])
+    _render_order_table(ax, 0.59, 0.785, 0.385, 0.072, hdrs, cw_right, after_tbl, status_col=7, font_size=6.8)
+
+    ax.text(
+        0.782, 0.23,
+        "Action: AUTO_MERGE_DITERAPKAN\n"
+        "Baris #1 (Rifai) tetap dipertahankan sebagai data induk,\n"
+        "Baris #2-#5 (Deni, Arif, Parto, Heri) otomatis mengisi slot kosong.",
+        ha="center", va="center",
+        fontsize=8.0, fontweight="bold", color="#065F46",
+        linespacing=1.45,
+        bbox=dict(boxstyle="round,pad=0.35", fc="#F0FDF4", ec=TEAL, lw=1.0),
+        zorder=5,
+    )
+
+    out_path = GAMBAR_DIR / "demo_stage2_spc_reconciliation.png"
+    fig.savefig(out_path, dpi=300, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    print(f"Saved {out_path}")
+
+
 def extract_ui_preview():
     """Extract clean Streamlit UI & Excel preview figure (Gambar 13) from paper docx."""
     if not PAPER_DOCX.exists():
@@ -633,6 +965,8 @@ def main():
     generate_flowchart_dataset_training()
     generate_dataset_distributions()
     generate_training_loss_and_checkpoints()
+    generate_demo_stage1_ner()
+    generate_demo_stage2_spc()
     extract_ui_preview()
 
 
