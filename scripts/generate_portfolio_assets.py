@@ -1,18 +1,30 @@
 """
-Generate clean, high-resolution (300 DPI) ML portfolio diagrams and empirical
-charts from actual project datasets, trainer logs, and paper materials.
+Generate publication-grade ML portfolio diagrams and empirical charts.
+
+- Flowcharts & system demos are rendered via headless Chrome (HTML/CSS + SVG
+  orthogonal connectors + crisp monochrome icons) at 3x scale, matching the
+  user's clean academic diagram style (deep navy headers, sharp black borders,
+  dashed grouping containers, orthogonal 90-degree stepped connectors).
+- Empirical distribution & training charts are rendered in Matplotlib using
+  Scopus/IEEE academic styling (Times New Roman/Georgia serif, full black
+  borders, inward ticks) directly from actual split JSONs & trainer_state.json.
 
 Outputs (saved under gambar/):
-  1. flowchart_end_to_end.png        - End-to-end Dual IndoBERT inference flow
-  2. flowchart_dataset_training.png  - Split-before-augmentation & training flow
-  3. dataset_distributions.png       - Empirical NER entity & SPC pair counts
-  4. training_loss_and_checkpoints.png - Actual Train/Eval loss & F1 curves
-  5. ui_streamlit_preview.png        - Extracted Streamlit UI & Excel output preview
+  1. flowchart_end_to_end.png
+  2. flowchart_dataset_training.png
+  3. dataset_distributions.png
+  4. training_loss_and_checkpoints.png
+  5. demo_stage1_ner_extraction.png
+  6. demo_stage2_spc_reconciliation.png
+  7. ui_streamlit_preview.png (extracted from /paper/)
 """
 
 from __future__ import annotations
 
+import html
 import json
+import subprocess
+import tempfile
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -20,370 +32,767 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import matplotlib.patches as mpatches
-from matplotlib.patches import FancyBboxPatch
+from matplotlib.ticker import AutoMinorLocator
 import numpy as np
+from PIL import Image, ImageChops
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 GAMBAR_DIR = ROOT_DIR / "gambar"
 PAPER_DOCX = ROOT_DIR / "paper" / "DRAFT+JURNAL+-+ALIF+HAIKAL+1.docx"
 
-NAVY = "#0F172A"
-NAVY_MID = "#1E3A5F"
-BLUE = "#2563EB"
-TEAL = "#0D9488"
-AMBER = "#D97706"
-CORAL = "#DC2626"
-SLATE = "#475569"
-BORDER = "#CBD5E1"
-BG_LIGHT = "#F8FAFC"
-BG_CARD = "#FFFFFF"
+CHROME_CANDIDATES = [
+    Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+    Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+    Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+]
 
-plt.rcParams["font.sans-serif"] = ["DejaVu Sans", "Segoe UI", "Arial"]
-plt.rcParams["axes.edgecolor"] = "#94A3B8"
+# Crisp monochrome Lucide-style SVG icons (16x16 viewBox 0 0 24 24)
+ICONS = {
+    "database": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>',
+    "tag": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg>',
+    "link": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></svg>',
+    "cpu": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>',
+    "check": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>',
+    "chat": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h6"/></svg>',
+    "filter": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
+    "table": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>',
+    "branch": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
+    "shield": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>',
+    "merge": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>',
+}
 
 
-def _draw_box(
-    ax,
-    x: float,
-    y: float,
-    w: float,
-    h: float,
-    title: str,
-    subtitle: str = "",
-    facecolor: str = BG_CARD,
-    edgecolor: str = NAVY_MID,
-    title_color: str = NAVY,
-    sub_color: str = SLATE,
-    lw: float = 1.6,
-    title_fs: float = 9.5,
-    sub_fs: float = 7.8,
-    header_fill: str | None = None,
-):
-    box = FancyBboxPatch(
-        (x, y),
-        w,
-        h,
-        boxstyle="round,pad=0.0,rounding_size=0.018",
-        facecolor=facecolor,
-        edgecolor=edgecolor,
-        linewidth=lw,
-        zorder=3,
-    )
-    ax.add_patch(box)
+def _find_browser() -> Path:
+    for p in CHROME_CANDIDATES:
+        if p.exists():
+            return p
+    raise FileNotFoundError("Chrome or Edge executable not found for headless rendering.")
 
-    if header_fill:
-        hh = min(h * 0.36, 0.055)
-        hdr = FancyBboxPatch(
-            (x, y + h - hh),
-            w,
-            hh,
-            boxstyle="round,pad=0.0,rounding_size=0.015",
-            facecolor=header_fill,
-            edgecolor=edgecolor,
-            linewidth=lw,
-            zorder=4,
+
+BASE_CSS = """
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #111827;
+  font-family: "Segoe UI", Calibri, Arial, sans-serif;
+  padding: 24px;
+}
+.canvas {
+  position: relative;
+  background: #ffffff;
+  margin: 0 auto;
+}
+.group-box {
+  position: relative;
+  border: 1.5px dashed #334155;
+  border-radius: 10px;
+  padding: 24px 24px 22px 24px;
+  background: transparent;
+}
+.group-tag {
+  position: absolute;
+  top: -11px;
+  left: 20px;
+  background: #ffffff;
+  padding: 0 10px;
+  font-family: "Georgia", "Times New Roman", serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #16365D;
+  text-transform: uppercase;
+  z-index: 6;
+}
+.card {
+  background: #ffffff;
+  border: 1.6px solid #111827;
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+  z-index: 4;
+}
+.card-hdr {
+  background: #16365D;
+  color: #ffffff;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: "Georgia", "Times New Roman", serif;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.card-hdr.left {
+  justify-content: flex-start;
+}
+.card-hdr.slate {
+  background: #2B4158;
+}
+.card-hdr.decision {
+  background: #334155;
+}
+.card-body {
+  padding: 13px 16px;
+  font-size: 13.2px;
+  line-height: 1.52;
+  color: #1E293B;
+  background: #ffffff;
+}
+.card-body ol {
+  padding-left: 18px;
+}
+.card-body li {
+  margin-bottom: 3px;
+}
+.card-body li:last-child {
+  margin-bottom: 0;
+}
+.center-text {
+  text-align: center;
+}
+.muted {
+  color: #475569;
+  font-size: 12.2px;
+}
+b, strong {
+  color: #0F172A;
+}
+code {
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 11.8px;
+  background: #F1F5F9;
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: #16365D;
+}
+svg.connectors {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+}
+.edge-pill {
+  position: absolute;
+  background: #ffffff;
+  border: 1.2px solid #334155;
+  border-radius: 4px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #16365D;
+  z-index: 5;
+  text-align: center;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+"""
+
+
+CONNECTOR_JS = """
+<script>
+function drawConnectors() {
+  const canvas = document.getElementById('canvas');
+  const svg = document.getElementById('connectors');
+  const crect = canvas.getBoundingClientRect();
+  svg.style.left = (crect.left + window.scrollX) + 'px';
+  svg.style.top = (crect.top + window.scrollY) + 'px';
+  svg.style.width = crect.width + 'px';
+  svg.style.height = crect.height + 'px';
+  svg.setAttribute('viewBox', `0 0 ${crect.width} ${crect.height}`);
+
+  function box(id) {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return {
+      left: r.left - crect.left,
+      right: r.right - crect.left,
+      top: r.top - crect.top,
+      bottom: r.bottom - crect.top,
+      cx: (r.left + r.right) / 2 - crect.left,
+      cy: (r.top + r.bottom) / 2 - crect.top
+    };
+  }
+
+  function addPath(d, dashed=false) {
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', d);
+    p.setAttribute('fill', 'none');
+    p.setAttribute('stroke', '#111827');
+    p.setAttribute('stroke-width', '1.8');
+    p.setAttribute('marker-end', 'url(#arrow)');
+    if (dashed) p.setAttribute('stroke-dasharray', '5 4');
+    svg.appendChild(p);
+  }
+
+  function placePill(text, x, y) {
+    const d = document.createElement('div');
+    d.className = 'edge-pill';
+    d.innerHTML = text;
+    canvas.appendChild(d);
+    const pr = d.getBoundingClientRect();
+    d.style.left = (x - pr.width / 2) + 'px';
+    d.style.top = (y - pr.height / 2) + 'px';
+  }
+
+  for (const edge of window.EDGES || []) {
+    const a = box(edge.from);
+    const b = box(edge.to);
+    const pyOff = edge.pillOffsetY || 0;
+    if (edge.type === 'vstep') {
+      const y1 = a.bottom;
+      const y2 = b.top - 3;
+      const my = edge.my !== undefined ? edge.my : (y1 + y2) / 2;
+      addPath(`M ${a.cx} ${y1} L ${a.cx} ${my} L ${b.cx} ${my} L ${b.cx} ${y2}`, edge.dashed);
+      if (edge.label) placePill(edge.label, (a.cx + b.cx) / 2, my + pyOff);
+    } else if (edge.type === 'h') {
+      const x1 = a.right;
+      const x2 = b.left - 3;
+      const y = (a.cy + b.cy) / 2;
+      addPath(`M ${x1} ${y} L ${x2} ${y}`, edge.dashed);
+      if (edge.label) placePill(edge.label, (x1 + x2) / 2, y + pyOff);
+    } else if (edge.type === 'hrev') {
+      const x1 = a.left;
+      const x2 = b.right + 3;
+      const y = (a.cy + b.cy) / 2;
+      addPath(`M ${x1} ${y} L ${x2} ${y}`, edge.dashed);
+      if (edge.label) placePill(edge.label, (x1 + x2) / 2, y + pyOff);
+    } else if (edge.type === 'custom') {
+      addPath(edge.path(a, b, crect), edge.dashed);
+      if (edge.label && edge.pillPos) {
+        const [px, py] = edge.pillPos(a, b, crect);
+        placePill(edge.label, px, py + pyOff);
+      }
+    }
+  }
+}
+window.addEventListener('DOMContentLoaded', drawConnectors);
+</script>
+"""
+
+
+def _render_html_to_png(html_body: str, out_path: Path, width: int = 1280, height: int = 1200, pad: int = 24):
+    browser = _find_browser()
+    full_html = f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>{BASE_CSS}</style>
+</head>
+<body>
+{html_body}
+<svg id="connectors" class="connectors">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#111827" />
+    </marker>
+  </defs>
+</svg>
+{CONNECTOR_JS}
+</body>
+</html>"""
+
+    tmp_dir = Path(tempfile.gettempdir())
+    html_file = tmp_dir / f"{out_path.stem}_render.html"
+    raw_png = tmp_dir / f"{out_path.stem}_raw.png"
+    html_file.write_text(full_html, encoding="utf-8")
+
+    try:
+        subprocess.run(
+            [
+                str(browser),
+                "--headless=new",
+                "--disable-gpu",
+                "--hide-scrollbars",
+                "--force-device-scale-factor=3",
+                f"--window-size={width},{height}",
+                f"--screenshot={raw_png}",
+                html_file.as_uri(),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
-        ax.add_patch(hdr)
-        ax.text(
-            x + w / 2,
-            y + h - hh / 2,
-            title,
-            ha="center",
-            va="center",
-            fontsize=title_fs,
-            fontweight="bold",
-            color="white",
-            zorder=5,
-        )
-        if subtitle:
-            ax.text(
-                x + w / 2,
-                y + (h - hh) / 2,
-                subtitle,
-                ha="center",
-                va="center",
-                fontsize=sub_fs,
-                color=sub_color,
-                linespacing=1.35,
-                zorder=5,
-            )
-    else:
-        if subtitle:
-            ax.text(
-                x + w / 2,
-                y + h * 0.65,
-                title,
-                ha="center",
-                va="center",
-                fontsize=title_fs,
-                fontweight="bold",
-                color=title_color,
-                zorder=5,
-            )
-            ax.text(
-                x + w / 2,
-                y + h * 0.30,
-                subtitle,
-                ha="center",
-                va="center",
-                fontsize=sub_fs,
-                color=sub_color,
-                linespacing=1.3,
-                zorder=5,
-            )
-        else:
-            ax.text(
-                x + w / 2,
-                y + h / 2,
-                title,
-                ha="center",
-                va="center",
-                fontsize=title_fs,
-                fontweight="bold",
-                color=title_color,
-                zorder=5,
-            )
-
-
-def _arrow(ax, x1, y1, x2, y2, color=NAVY_MID, lw=1.7, label="", lx=None, ly=None, rad=0.0):
-    ax.annotate(
-        "",
-        xy=(x2, y2),
-        xytext=(x1, y1),
-        arrowprops=dict(
-            arrowstyle="-|>,head_width=0.35,head_length=0.55",
-            color=color,
-            lw=lw,
-            connectionstyle=f"arc3,rad={rad}",
-        ),
-        zorder=4,
-    )
-    if label:
-        tx = lx if lx is not None else (x1 + x2) / 2
-        ty = ly if ly is not None else (y1 + y2) / 2
-        ax.text(
-            tx,
-            ty,
-            label,
-            ha="center",
-            va="center",
-            fontsize=7.8,
-            fontweight="bold",
-            color=color,
-            bbox=dict(boxstyle="round,pad=0.20", fc="white", ec=BORDER, lw=0.9),
-            zorder=6,
-        )
-
-
-def generate_flowchart_end_to_end():
-    """Adapts Paper Gambar 4 into a crisp two-stage inference flowchart."""
-    fig, ax = plt.subplots(figsize=(14, 6.8))
-    ax.set_xlim(0, 1.0)
-    ax.set_ylim(0, 1.0)
-    ax.axis("off")
-    fig.patch.set_facecolor("white")
-
-    ax.text(
-        0.5,
-        0.955,
-        "End-to-End Dual IndoBERT Pipeline (Input -> Extraction -> Reconciliation -> Output)",
-        ha="center",
-        va="center",
-        fontsize=13,
-        fontweight="bold",
-        color=NAVY,
-    )
-    ax.text(
-        0.5,
-        0.912,
-        "Two-stage decoupled Transformer architecture with deterministic post-processing & business rule guards",
-        ha="center",
-        va="center",
-        fontsize=9.2,
-        color=SLATE,
-    )
-
-    # Row 1: Ingestion & Stage 1 NER (clear horizontal gaps of 0.045)
-    y1, h1 = 0.65, 0.20
-    _draw_box(
-        ax, 0.02, y1, 0.205, h1,
-        "1. Raw WhatsApp Chat",
-        "Pesan order multi-unit,\ntypo label, format bebas",
-        header_fill=SLATE, edgecolor=SLATE,
-    )
-    _draw_box(
-        ax, 0.27, y1, 0.205, h1,
-        "2. Preprocessing & Split",
-        "Smart header/unit chunking,\nfilter noise, norm +62 -> 0",
-        header_fill=NAVY_MID, edgecolor=NAVY_MID,
-    )
-    _draw_box(
-        ax, 0.52, y1, 0.215, h1,
-        "3. Stage 1: IndoBERT NER",
-        "indobert-base-uncased\n20 tag BIO (max_len=128)",
-        header_fill=BLUE, edgecolor=BLUE,
-    )
-    _draw_box(
-        ax, 0.78, y1, 0.20, h1,
-        "4. Post-Processing",
-        "Gabung subword '##'\n& 10 atribut entitas",
-        header_fill=NAVY_MID, edgecolor=NAVY_MID,
-    )
-
-    _arrow(ax, 0.228, y1 + h1 / 2, 0.267, y1 + h1 / 2)
-    _arrow(ax, 0.478, y1 + h1 / 2, 0.517, y1 + h1 / 2)
-    _arrow(ax, 0.738, y1 + h1 / 2, 0.777, y1 + h1 / 2)
-
-    # Row 2: Routing, Stage 2 SPC & Output (bottom channel reserved at y=0.02..0.14)
-    _draw_box(
-        ax, 0.78, 0.44, 0.20, 0.13,
-        "Order Induk Terbuka?",
-        "Cek kandidat aktif di DB",
-        facecolor="#FEF3C7", edgecolor=AMBER, title_color="#92400E", sub_color="#78350F",
-    )
-    _arrow(ax, 0.88, y1 - 0.003, 0.88, 0.573)
-
-    y2, h2 = 0.17, 0.21
-    _draw_box(
-        ax, 0.52, y2, 0.215, h2,
-        "5. Stage 2: IndoBERT SPC",
-        "indobert-base-p2 Cross-Encoder\nPair (State, Chat) max_len=256",
-        header_fill=TEAL, edgecolor=TEAL,
-    )
-    _draw_box(
-        ax, 0.27, y2, 0.205, h2,
-        "6. Hybrid Decision Gate",
-        "Threshold 0.85 / 0.50 / 0.20\n+ cek konflik Tgl RO & slot",
-        header_fill=NAVY, edgecolor=NAVY,
-    )
-    _draw_box(
-        ax, 0.02, y2, 0.205, h2,
-        "7. DB & Export Output",
-        "MATCH -> Merge slot\nNO_MATCH -> Order Baru\nPreview UI & Excel",
-        header_fill=NAVY_MID, edgecolor=NAVY_MID,
-    )
-
-    _arrow(ax, 0.777, 0.505, 0.63, y2 + h2 + 0.003, color=TEAL, label="Ya (Kandidat Ada)", lx=0.68, ly=0.475)
-    _arrow(ax, 0.517, y2 + h2 / 2, 0.478, y2 + h2 / 2, color=TEAL)
-    _arrow(ax, 0.267, y2 + h2 / 2, 0.228, y2 + h2 / 2, color=NAVY)
-
-    # Orthogonal clean bypass channel along bottom (no box intersection!)
-    ax.plot([0.88, 0.88, 0.122], [0.437, 0.075, 0.075], color=AMBER, lw=1.7, zorder=2)
-    _arrow(ax, 0.122, 0.075, 0.122, y2 - 0.003, color=AMBER, lw=1.7)
-    ax.text(
-        0.50,
-        0.075,
-        "Tidak ada kandidat terbuka -> Simpan langsung sebagai Order Baru",
-        ha="center",
-        va="center",
-        fontsize=8.0,
-        fontweight="bold",
-        color="#B45309",
-        bbox=dict(boxstyle="round,pad=0.25", fc="#FFFBEB", ec=AMBER, lw=1.0),
-        zorder=6,
-    )
-
-    out_path = GAMBAR_DIR / "flowchart_end_to_end.png"
-    fig.savefig(out_path, dpi=300, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    print(f"Saved {out_path}")
+        with Image.open(raw_png) as im:
+            rgb = im.convert("RGB")
+            bg = Image.new("RGB", rgb.size, (255, 255, 255))
+            diff = ImageChops.difference(rgb, bg)
+            bbox = diff.getbbox()
+            if bbox:
+                l, t, r, b = bbox
+                l = max(0, l - pad)
+                t = max(0, t - pad)
+                r = min(rgb.width, r + pad)
+                b = min(rgb.height, b + pad)
+                rgb = rgb.crop((l, t, r, b))
+            rgb.save(out_path, dpi=(300, 300))
+        print(f"Saved {out_path} ({rgb.size[0]}x{rgb.size[1]})")
+    finally:
+        html_file.unlink(missing_ok=True)
+        raw_png.unlink(missing_ok=True)
 
 
 def generate_flowchart_dataset_training():
-    """Adapts Paper Gambar 2 into a crisp Split-Before-Augmentation & Dual-Training flowchart."""
-    fig, ax = plt.subplots(figsize=(13.5, 8.4))
-    ax.set_xlim(0, 1.0)
-    ax.set_ylim(0, 1.0)
-    ax.axis("off")
-    fig.patch.set_facecolor("white")
+    """Refined version of the user's reference style (media_1796468424391_4688db53.png) with crisp icons & actual numbers."""
+    html_body = f"""
+<div id="canvas" class="canvas" style="width: 1020px; padding: 12px 10px;">
+  <div style="text-align:center; margin-bottom: 18px;">
+    <div style="font-family: Georgia, serif; font-size: 18px; font-weight: 700; color: #0F172A;">
+      Alur Pengolahan Dataset, Anti-Leakage Split, &amp; Fine-Tuning Dual IndoBERT
+    </div>
+    <div style="font-size: 13px; color: #475569; margin-top: 4px;">
+      Skema <i>Split-Before-Augmentation</i> pada 200 blok mentah menjamin 0% <i>cross-split overlap</i> antar partisi latih &amp; validasi
+    </div>
+  </div>
 
-    ax.text(
-        0.5, 0.96,
-        "Data Engineering & Dual-Model Training Flow (Zero Cross-Split Leakage)",
-        ha="center", va="center", fontsize=13, fontweight="bold", color=NAVY,
-    )
-    ax.text(
-        0.5, 0.922,
-        "Split-before-augmentation at raw block level guarantees 0% overlap between training and validation partitions",
-        ha="center", va="center", fontsize=9, color=SLATE,
-    )
+  <!-- PHASE 1: DATA PREPARATION -->
+  <div class="group-box" style="margin-bottom: 34px;">
+    <div class="group-tag">Tahap 1 · Persiapan Dataset &amp; Anti-Leakage Split</div>
+    <div style="display:flex; justify-content:center; margin-bottom: 36px;">
+      <div id="base_ds" class="card" style="width: 470px;">
+        <div class="card-hdr">{ICONS['database']}<span>Base Dataset (DATASET_MENTAH.TXT)</span></div>
+        <div class="card-body center-text">
+          <b>200 Blok Pesan WhatsApp Operasional</b> (100 Induk + 100 Susulan)<br />
+          Raw Split <b>80% : 20%</b> (<code>seed=42</code>) &rarr; <b>160 Blok Train</b> &amp; <b>40 Blok Val</b> (0% Overlap)
+        </div>
+      </div>
+    </div>
 
-    # Tier 1: Base & Split
-    _draw_box(
-        ax, 0.28, 0.785, 0.44, 0.105,
-        "Raw Corpus: DATASET_MENTAH.TXT",
-        "200 blok pesan WhatsApp operasional (100 Induk + 100 Susulan)",
-        header_fill=NAVY, edgecolor=NAVY,
-    )
-    _draw_box(
-        ax, 0.25, 0.635, 0.50, 0.105,
-        "Isolated Raw Split 80:20 (seed=42)",
-        "Train Raw: 160 blok   |   Val Raw: 40 blok   (0% Cross-Split Overlap)",
-        facecolor="#ECFDF5", edgecolor=TEAL, title_color="#065F46", sub_color="#047857",
-    )
-    _arrow(ax, 0.50, 0.782, 0.50, 0.743)
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 38px;">
+      <div id="ner_prep" class="card">
+        <div class="card-hdr">{ICONS['tag']}<span>Named Entity Recognition (NER)</span></div>
+        <div class="card-body">
+          <ol>
+            <li>Isolasi partisi sebelum augmentasi (<code>160</code> train / <code>40</code> val)</li>
+            <li><i>Probabilistic Regex Substitution</i> &rarr; <b>800 Train / 200 Val</b></li>
+            <li>Auto-label regex &amp; konversi WordPiece <b>20 Tag BIO</b></li>
+          </ol>
+        </div>
+      </div>
+      <div id="spc_prep" class="card">
+        <div class="card-hdr">{ICONS['link']}<span>Sequence Pair Classification (SPC)</span></div>
+        <div class="card-body">
+          <ol>
+            <li><i>Pair mining</i> intra-partisi (bebas kebocoran lintas split)</li>
+            <li><i>Hard-Negative Mining</i> &rarr; <b>11.875 Train / 2.955 Val</b> pasang</li>
+            <li>Pelabelan biner: <code>MATCH</code> (33.7%) vs <code>NO_MATCH</code> (66.3%)</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
 
-    # Tier 2: Branching
-    _draw_box(
-        ax, 0.04, 0.405, 0.43, 0.18,
-        "Jalur 1: NER Dataset Pipeline",
-        "1. Probabilistic Regex Aug: 160 -> 800 train, 40 -> 200 val\n"
-        "2. Weak Supervision Regex (auto_label_ner.py)\n"
-        "3. WordPiece BIO Alignment (20 tag, convert_to_bio.py)",
-        header_fill=BLUE, edgecolor=BLUE,
-    )
-    _draw_box(
-        ax, 0.53, 0.405, 0.43, 0.18,
-        "Jalur 2: SPC Pair Pipeline (Intra-Partisi)",
-        "1. Hard-Negative Mining (prepare_revision_matcher_dataset.py)\n"
-        "2. Train: 11,875 pairs (4,000 MATCH / 7,875 NO_MATCH)\n"
-        "3. Val: 2,955 pairs (1,000 MATCH / 1,955 NO_MATCH)",
-        header_fill=TEAL, edgecolor=TEAL,
-    )
+  <!-- PHASE 2: TRAINING -->
+  <div class="group-box" style="margin-bottom: 34px;">
+    <div class="group-tag">Tahap 2 · Pelatihan Paralel Independen (Fine-Tuning)</div>
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 38px;">
+      <div id="ner_train" class="card">
+        <div class="card-hdr">{ICONS['cpu']}<span>IndoBERT-Base-Uncased (Stage 1)</span></div>
+        <div class="card-body">
+          <ol>
+            <li><b>5 Epoch</b>, Batch <b>8</b>, AdamW LR <b>2e-5</b>, FP16, <code>max_len = 128</code></li>
+            <li>Token Classification head (<code>768 &rarr; 20</code>) + monitoring loss</li>
+          </ol>
+        </div>
+      </div>
+      <div id="spc_train" class="card">
+        <div class="card-hdr">{ICONS['cpu']}<span>IndoBERT-Base-p2 (Stage 2)</span></div>
+        <div class="card-body">
+          <ol>
+            <li><b>4 Epoch</b>, Batch <b>8</b>, AdamW LR <b>2e-5</b>, FP16, <code>max_len = 256</code></li>
+            <li>Cross-Encoder pada token <code>[CLS]</code> (<code>768 &rarr; 2</code>) + monitoring loss</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
 
-    _arrow(ax, 0.37, 0.632, 0.255, 0.588, color=BLUE)
-    _arrow(ax, 0.63, 0.632, 0.745, 0.588, color=TEAL)
+  <!-- PHASE 3: EVALUATION -->
+  <div class="group-box">
+    <div class="group-tag">Tahap 3 · Evaluasi Validasi &amp; Ekspor Model</div>
+    <div style="display:flex; justify-content:center;">
+      <div id="eval_box" class="card" style="width: 680px;">
+        <div class="card-hdr">{ICONS['check']}<span>Evaluasi Terisolasi &amp; Seleksi Checkpoint Terbaik</span></div>
+        <div class="card-body">
+          <ol>
+            <li>Evaluasi metrik validasi &amp; <i>Confusion Matrix</i> (<code>seqeval F1</code> untuk NER; <code>F1_match</code> &amp; <code>Macro</code> untuk SPC)</li>
+            <li>Pemilihan <i>best checkpoint</i>: <b>NER Step 500</b> (<code>F1 99.88%</code>, Loss <code>0.0012</code>) &amp; <b>SPC Step 4455</b> (<code>F1_match 99.95%</code>, Loss <code>0.0032</code>)</li>
+            <li>Ekspor artefak akhir (<code>model.safetensors</code>, <code>tokenizer</code>, <code>config.json</code>) ke pipeline inferensi</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 
-    # Tier 3: Fine-tuning
-    _draw_box(
-        ax, 0.04, 0.20, 0.43, 0.155,
-        "Fine-Tuning: IndoBERT-Base-Uncased",
-        "5 Epoch | Batch 8 | AdamW lr=2e-5 | FP16 | max_len=128\n"
-        "Best Checkpoint: Step 500 -> F1 99.88% (Val Loss 0.00116)",
-        header_fill=NAVY_MID, edgecolor=NAVY_MID,
+<script>
+window.EDGES = [
+  {{ from: 'base_ds', to: 'ner_prep', type: 'vstep' }},
+  {{ from: 'base_ds', to: 'spc_prep', type: 'vstep' }},
+  {{ from: 'ner_prep', to: 'ner_train', type: 'vstep' }},
+  {{ from: 'spc_prep', to: 'spc_train', type: 'vstep' }},
+  {{ from: 'ner_train', to: 'eval_box', type: 'vstep' }},
+  {{ from: 'spc_train', to: 'eval_box', type: 'vstep' }},
+];
+</script>
+"""
+    _render_html_to_png(html_body, GAMBAR_DIR / "flowchart_dataset_training.png", width=1120, height=1100)
+
+
+def generate_flowchart_end_to_end():
+    """Crisp end-to-end two-stage inference flowchart matching reference style + icons."""
+    html_body = f"""
+<div id="canvas" class="canvas" style="width: 1120px; padding: 12px 10px 44px 10px;">
+  <div style="text-align:center; margin-bottom: 18px;">
+    <div style="font-family: Georgia, serif; font-size: 18px; font-weight: 700; color: #0F172A;">
+      Alur Pipeline Inferensi Dual IndoBERT (Input &rarr; Ekstraksi &rarr; Rekonsiliasi &rarr; Output)
+    </div>
+    <div style="font-size: 13px; color: #475569; margin-top: 4px;">
+      Arsitektur <i>two-stage decoupled</i> yang memisahkan ekstraksi entitas (Model 1) dan validasi kecocokan pesan susulan (Model 2)
+    </div>
+  </div>
+
+  <!-- STAGE 1 GROUP -->
+  <div class="group-box" style="margin-bottom: 48px;">
+    <div class="group-tag">Stage 1 · Ekstraksi Entitas Pesanan (IndoBERT NER)</div>
+    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 28px;">
+      <div id="s1_in" class="card">
+        <div class="card-hdr">{ICONS['chat']}<span>1. Raw Input</span></div>
+        <div class="card-body center-text">
+          Chat WhatsApp mentah,<br />multi-unit, typo label,<br />&amp; format semi-bebas
+        </div>
+      </div>
+      <div id="s1_pre" class="card">
+        <div class="card-hdr">{ICONS['filter']}<span>2. Split &amp; Clean</span></div>
+        <div class="card-body center-text">
+          Smart header/unit split,<br />filter <i>junk</i>, normalisasi<br />kontak <code>+62 &rarr; 0</code>
+        </div>
+      </div>
+      <div id="s1_ner" class="card">
+        <div class="card-hdr">{ICONS['cpu']}<span>3. Model 1 (NER)</span></div>
+        <div class="card-body center-text">
+          <code>indobert-base-uncased</code><br />Prediksi <b>20 tag BIO</b><br />per token (<code>max 128</code>)
+        </div>
+      </div>
+      <div id="s1_post" class="card">
+        <div class="card-hdr">{ICONS['table']}<span>4. Post-Process</span></div>
+        <div class="card-body center-text">
+          Gabung subword <code>##</code>,<br />ekspansi kuota unit,<br />&amp; <b>10 atribut</b> order
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STAGE 2 GROUP -->
+  <div class="group-box" style="margin-bottom: 14px;">
+    <div class="group-tag">Stage 2 · Rekonsiliasi Pesan Susulan &amp; Output (IndoBERT SPC)</div>
+    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 28px;">
+      <div id="s2_out" class="card">
+        <div class="card-hdr">{ICONS['database']}<span>7. DB &amp; Excel</span></div>
+        <div class="card-body center-text">
+          <b>MATCH</b> &rarr; Merge slot<br /><b>NO_MATCH</b> &rarr; Order baru<br />Preview UI &amp; <code>.xlsx</code>
+        </div>
+      </div>
+      <div id="s2_gate" class="card">
+        <div class="card-hdr">{ICONS['shield']}<span>6. Rule Gate</span></div>
+        <div class="card-body center-text">
+          Threshold <code>0.85/0.50/0.20</code>,<br />anti-duplikat driver,<br />&amp; cek konflik Tgl RO
+        </div>
+      </div>
+      <div id="s2_spc" class="card">
+        <div class="card-hdr">{ICONS['link']}<span>5. Model 2 (SPC)</span></div>
+        <div class="card-body center-text">
+          <code>indobert-base-p2</code><br />Skor pasangan <b>State vs<br />Chat Masuk</b> (<code>max 256</code>)
+        </div>
+      </div>
+      <div id="s2_route" class="card">
+        <div class="card-hdr decision">{ICONS['branch']}<span>Kandidat Terbuka?</span></div>
+        <div class="card-body center-text">
+          Cek apakah ada order<br />induk di DB dengan<br />baris <code>SLOT KOSONG</code>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+window.EDGES = [
+  {{ from: 's1_in', to: 's1_pre', type: 'h' }},
+  {{ from: 's1_pre', to: 's1_ner', type: 'h' }},
+  {{ from: 's1_ner', to: 's1_post', type: 'h' }},
+  {{ from: 's1_post', to: 's2_route', type: 'vstep' }},
+  {{ from: 's2_route', to: 's2_spc', type: 'hrev', pillOffsetY: -20, label: 'Ya' }},
+  {{ from: 's2_spc', to: 's2_gate', type: 'hrev' }},
+  {{ from: 's2_gate', to: 's2_out', type: 'hrev' }},
+  {{
+    from: 's2_route',
+    to: 's2_out',
+    type: 'custom',
+    dashed: true,
+    label: 'Tidak ada kandidat terbuka -> Simpan sebagai Order Baru',
+    path: (a, b, crect) => {{
+      const yBot = a.bottom + 50;
+      return `M ${{a.cx}} ${{a.bottom}} L ${{a.cx}} ${{yBot}} L ${{b.cx}} ${{yBot}} L ${{b.cx}} ${{b.bottom + 3}}`;
+    }},
+    pillPos: (a, b, crect) => [(a.cx + b.cx) / 2, a.bottom + 50]
+  }}
+];
+</script>
+"""
+    _render_html_to_png(html_body, GAMBAR_DIR / "flowchart_end_to_end.png", width=1200, height=780)
+
+
+def generate_demo_stage1_ner():
+    """Clean, high-readability visual proof of Model 1 (IndoBERT NER) on real test data."""
+    ner_path = ROOT_DIR / "tmp/analytics_state/latest_ner_eval.json"
+    if not ner_path.exists():
+        return
+    ner_data = json.loads(ner_path.read_text(encoding="utf-8-sig"))
+    recs_c1 = [r for r in ner_data["records"] if r.get("_chunk") == 1]
+    recs_c2 = [r for r in ner_data["records"] if r.get("_chunk") == 2]
+    recs = recs_c1 + recs_c2
+
+    raw_paste = html.escape(recs_c1[0]["_source"].strip() + "\n\n" + recs_c2[0]["_source"].strip())
+
+    rows_html = []
+    for r in recs:
+        drv = str(r.get("Driver", "") or "")
+        is_filled = bool(drv)
+        badge = '<span style="background:#E2E8F0;color:#0F172A;padding:2px 6px;border-radius:3px;font-weight:700;font-size:10.5px;">TERISI</span>' if is_filled else '<span style="background:#FEF3C7;color:#92400E;padding:2px 6px;border-radius:3px;font-weight:700;font-size:10.5px;">KOSONG</span>'
+        row_bg = "#FFFFFF" if is_filled else "#FFFDF5"
+        cells = [
+            str(r.get("No.", "")),
+            str(r.get("Tgl RO", "") or "-"),
+            str(r.get("Tgl Muat", "") or "-"),
+            str(r.get("Pickup", "") or "-"),
+            str(r.get("Tujuan", "") or "-"),
+            str(r.get("No. Plat", "") or "-"),
+            str(r.get("Type Truck", "") or "-"),
+            drv or "-",
+            str(r.get("Kontak Driver", "") or "-"),
+        ]
+        tds = "".join(f'<td style="padding:5px 7px;border:1px solid #CBD5E1;text-align:center;">{html.escape(c)}</td>' for c in cells)
+        tds += f'<td style="padding:5px 7px;border:1px solid #CBD5E1;text-align:center;">{badge}</td>'
+        rows_html.append(f'<tr style="background:{row_bg};">{tds}</tr>')
+
+    html_body = f"""
+<div id="canvas" class="canvas" style="width: 1310px; padding: 12px 10px;">
+  <div style="text-align:center; margin-bottom: 16px;">
+    <div style="font-family: Georgia, serif; font-size: 18px; font-weight: 700; color: #0F172A;">
+      Tugas Model 1 (IndoBERT NER): Ekstraksi Data Mentah WhatsApp &rarr; Tabel Terstruktur
+    </div>
+    <div style="font-size: 13px; color: #475569; margin-top: 4px;">
+      Data uji aktual (<code>latest_ner_eval.json</code>): menangani <i>typo</i> label (<code>Loksi</code>, <code>Drivr</code>), kalimat <i>noise</i>, &amp; ekspansi kuota unit
+    </div>
+  </div>
+
+  <div class="group-box">
+    <div class="group-tag">Stage 1 · Ekstraksi Entitas &amp; Ekspansi Kuota Unit</div>
+    <div style="display:grid; grid-template-columns: 350px 1fr; gap: 195px; align-items: stretch;">
+      <div id="raw_in" class="card">
+        <div class="card-hdr left">{ICONS['chat']}<span>1. Input Mentah Di-Paste (Full Block)</span></div>
+        <div class="card-body" style="padding: 12px 14px;">
+          <pre style="font-family: Consolas, monospace; font-size: 11.4px; line-height: 1.44; color: #0F172A; white-space: pre-wrap;">{raw_paste}</pre>
+        </div>
+      </div>
+
+      <div id="ner_out" class="card">
+        <div class="card-hdr left">{ICONS['table']}<span>2. Output Terstruktur di Sistem (12 Baris dari 5 + 7 Unit)</span></div>
+        <div class="card-body" style="padding: 12px 14px;">
+          <table style="width:100%; border-collapse:collapse; font-size:11.6px;">
+            <thead>
+              <tr style="background:#16365D; color:#ffffff;">
+                <th style="padding:6px 5px;border:1px solid #16365D;">No</th>
+                <th style="padding:6px 6px;border:1px solid #16365D;">Tgl RO</th>
+                <th style="padding:6px 6px;border:1px solid #16365D;">Muat</th>
+                <th style="padding:6px 6px;border:1px solid #16365D;">Pickup</th>
+                <th style="padding:6px 6px;border:1px solid #16365D;">Tujuan</th>
+                <th style="padding:6px 6px;border:1px solid #16365D;">No. Plat</th>
+                <th style="padding:6px 5px;border:1px solid #16365D;">Truk</th>
+                <th style="padding:6px 6px;border:1px solid #16365D;">Driver</th>
+                <th style="padding:6px 6px;border:1px solid #16365D;">Kontak</th>
+                <th style="padding:6px 6px;border:1px solid #16365D;">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {''.join(rows_html)}
+            </tbody>
+          </table>
+          <div style="margin-top:10px; font-size:12px; color:#334155; display:flex; align-items:center; gap:7px;">
+            {ICONS['check']}
+            <span><b>Hasil Stage 1:</b> Kuota <b>5 UNIT</b> &amp; <b>7 UNIT</b> diekspansi otomatis; baris tanpa driver ditandai <b>KOSONG</b> untuk dicocokkan Model 2.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+window.EDGES = [
+  {{ from: 'raw_in', to: 'ner_out', type: 'h', pillOffsetY: -34, label: 'Model 1: IndoBERT NER<br/><span style="font-weight:400;color:#475569">(24.4 ms &amp; 17.5 ms)</span>' }}
+];
+</script>
+"""
+    _render_html_to_png(html_body, GAMBAR_DIR / "demo_stage1_ner_extraction.png", width=1360, height=900)
+
+
+def generate_demo_stage2_spc():
+    """Clean, high-readability visual proof of Model 2 (IndoBERT SPC) on real test data."""
+    s2_path = ROOT_DIR / "tmp/analytics_state/latest_stage2_match.json"
+    if not s2_path.exists():
+        return
+    s2_data = json.loads(s2_path.read_text(encoding="utf-8-sig"))
+    rec = [x for x in s2_data["rows"] if x.get("predicted_label") == "MATCH"][0]
+
+    p_match = float(rec["p_match"])
+    cand_rows = rec["candidate_source_rows"]
+    after_rows = rec["after_rows"]
+    inc_lines = str(rec["incoming_text"]).strip().splitlines()
+    split_idx = next((i for i, ln in enumerate(inc_lines) if "16:00" in ln), len(inc_lines) // 2)
+    col1 = html.escape("\n".join(inc_lines[:split_idx]))
+    col2 = html.escape("(lanjutan blok pesan...)\n\n" + "\n".join(inc_lines[split_idx:]))
+
+    def make_rows(items, is_after=False):
+        out = []
+        for r in items:
+            st = str(r.get("Status", ""))
+            if is_after and st == "BARU":
+                badge = '<span style="background:#DCFCE7;color:#166534;padding:2px 7px;border-radius:3px;font-weight:700;font-size:10.5px;">BARU (MERGE)</span>'
+                bg = "#F0FDF4"
+            elif "KOSONG" in st:
+                badge = '<span style="background:#FEF3C7;color:#92400E;padding:2px 7px;border-radius:3px;font-weight:700;font-size:10.5px;">KOSONG</span>'
+                bg = "#FFFDF5"
+            else:
+                badge = '<span style="background:#E2E8F0;color:#0F172A;padding:2px 7px;border-radius:3px;font-weight:700;font-size:10.5px;">TERISI</span>'
+                bg = "#FFFFFF"
+            vals = [
+                str(r.get("No.", "")),
+                str(r.get("Tgl RO", "") or "-"),
+                str(r.get("Tgl Muat", "") or "-"),
+                str(r.get("Pickup", "") or "-"),
+                str(r.get("Tujuan", "") or "-"),
+                str(r.get("No. Plat", "") or "-"),
+                str(r.get("Driver", "") or "-"),
+            ]
+            tds = "".join(f'<td style="padding:5px 6px;border:1px solid #CBD5E1;text-align:center;">{html.escape(v)}</td>' for v in vals)
+            tds += f'<td style="padding:5px 6px;border:1px solid #CBD5E1;text-align:center;">{badge}</td>'
+            out.append(f'<tr style="background:{bg};">{tds}</tr>')
+        return "".join(out)
+
+    before_html = make_rows(cand_rows, is_after=False)
+    after_html = make_rows(after_rows, is_after=True)
+    tbl_hdr = """
+      <tr style="background:#16365D;color:#ffffff;">
+        <th style="padding:6px 5px;border:1px solid #16365D;">No</th>
+        <th style="padding:6px 5px;border:1px solid #16365D;">Tgl RO</th>
+        <th style="padding:6px 5px;border:1px solid #16365D;">Muat</th>
+        <th style="padding:6px 5px;border:1px solid #16365D;">Pickup</th>
+        <th style="padding:6px 5px;border:1px solid #16365D;">Tujuan</th>
+        <th style="padding:6px 5px;border:1px solid #16365D;">No. Plat</th>
+        <th style="padding:6px 5px;border:1px solid #16365D;">Driver</th>
+        <th style="padding:6px 6px;border:1px solid #16365D;">Status</th>
+      </tr>
+    """
+
+    html_body = f"""
+<div id="canvas" class="canvas" style="width: 1260px; padding: 12px 10px;">
+  <div style="text-align:center; margin-bottom: 16px;">
+    <div style="font-family: Georgia, serif; font-size: 18px; font-weight: 700; color: #0F172A;">
+      Tugas Model 2 (IndoBERT SPC): Rekonsiliasi Pesan Susulan ke Order Induk
+    </div>
+    <div style="font-size: 13px; color: #475569; margin-top: 4px;">
+      Data uji aktual (<code>latest_stage2_match.json</code>): mencocokkan pesan susulan &amp; mengisi slot kosong tanpa menduplikasi unit induk
+    </div>
+  </div>
+
+  <div class="group-box">
+    <div class="group-tag">Stage 2 · Sequence Pair Matching &amp; Rule-Guarded Merge</div>
+    <div style="display:grid; grid-template-columns: 540px 1fr; gap: 150px; align-items: center;">
+      <div id="left_stack" style="display:flex; flex-direction:column; gap:16px;">
+        <div class="card">
+          <div class="card-hdr left">{ICONS['database']}<span>1A. Order Induk Terbuka di DB (Before Merge: 1/5 Terisi)</span></div>
+          <div class="card-body" style="padding: 10px 12px;">
+            <table style="width:100%;border-collapse:collapse;font-size:11.2px;">
+              <thead>{tbl_hdr}</thead>
+              <tbody>{before_html}</tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr left slate">{ICONS['chat']}<span>1B. Pesan Susulan Mentah Masuk (Full Text Di-Paste)</span></div>
+          <div class="card-body" style="padding: 10px 14px; display:grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+            <pre style="font-family:Consolas,monospace;font-size:10.9px;line-height:1.38;color:#0F172A;white-space:pre-wrap;">{col1}</pre>
+            <pre style="font-family:Consolas,monospace;font-size:10.9px;line-height:1.38;color:#0F172A;white-space:pre-wrap;border-left:1px dashed #CBD5E1;padding-left:12px;">{col2}</pre>
+          </div>
+        </div>
+      </div>
+
+      <div id="right_after" class="card">
+        <div class="card-hdr left">{ICONS['merge']}<span>2. Hasil Rekonsiliasi di Sistem (After Merge: 5/5 Lengkap)</span></div>
+        <div class="card-body" style="padding: 14px;">
+          <table style="width:100%;border-collapse:collapse;font-size:11.6px;">
+            <thead>{tbl_hdr}</thead>
+            <tbody>{after_html}</tbody>
+          </table>
+          <div style="margin-top:14px; padding:10px 12px; border:1.2px solid #16365D; border-radius:6px; background:#F8FAFC; font-size:12.2px; line-height:1.5;">
+            <div style="display:flex;align-items:center;gap:6px;font-weight:700;color:#16365D;margin-bottom:4px;">
+              {ICONS['shield']}<span>Decision: AUTO_MERGE_DITERAPKAN</span>
+            </div>
+            Baris #1 (<b>Rifai</b>) dipertahankan sebagai unit induk (duplikat disaring oleh <i>rule guard</i>); baris #2–#5 (<b>Deni, Arif, Parto, Heri</b>) otomatis mengisi 4 slot kosong.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+window.EDGES = [
+  {{
+    from: 'left_stack',
+    to: 'right_after',
+    type: 'h',
+    pillOffsetY: -30,
+    label: 'Model 2 SPC:<br/>MATCH ({p_match*100:.2f}%)'
+  }}
+];
+</script>
+"""
+    _render_html_to_png(html_body, GAMBAR_DIR / "demo_stage2_spc_reconciliation.png", width=1340, height=960)
+
+
+def _style_academic_ax(ax, title: str, xlabel: str, ylabel: str):
+    ax.set_facecolor("#FFFFFF")
+    for spine in ax.spines.values():
+        spine.set_edgecolor("#111827")
+        spine.set_linewidth(1.2)
+    ax.tick_params(
+        direction="in", length=5, width=1.1, colors="#111827",
+        bottom=True, top=True, left=True, right=True, which="major", labelsize=10,
     )
-    _draw_box(
-        ax, 0.53, 0.20, 0.43, 0.155,
-        "Fine-Tuning: IndoBERT-Base-p2",
-        "4 Epoch | Batch 8 | AdamW lr=2e-5 | FP16 | max_len=256\n"
-        "Best Checkpoint: Step 4455 -> F1_match 99.95% (Val Loss 0.00324)",
-        header_fill=NAVY_MID, edgecolor=NAVY_MID,
+    ax.tick_params(
+        direction="in", length=2.8, width=0.8, colors="#111827",
+        bottom=True, top=True, left=True, right=True, which="minor",
     )
-
-    _arrow(ax, 0.255, 0.402, 0.255, 0.358, color=BLUE)
-    _arrow(ax, 0.745, 0.402, 0.745, 0.358, color=TEAL)
-
-    # Tier 4: Export & Eval
-    _draw_box(
-        ax, 0.18, 0.025, 0.64, 0.125,
-        "Evaluasi Terisolasi & Ekspor Artefak Final",
-        "load_best_model_at_end=True (berbasis F1) + Confusion Matrix + Uji Stres OOD\n"
-        "Artefak: models/indobert_NER_proper_split & models/indobert_spc_proper_split",
-        header_fill=NAVY, edgecolor=NAVY,
-    )
-    _arrow(ax, 0.255, 0.197, 0.36, 0.153, color=NAVY_MID)
-    _arrow(ax, 0.745, 0.197, 0.64, 0.153, color=NAVY_MID)
-
-    out_path = GAMBAR_DIR / "flowchart_dataset_training.png"
-    fig.savefig(out_path, dpi=300, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    print(f"Saved {out_path}")
+    ax.grid(which="major", linestyle=":", alpha=0.6, color="#94A3B8")
+    ax.set_axisbelow(True)
+    ax.set_title(title, fontsize=11.5, fontweight="bold", pad=10, color="#111827")
+    ax.set_xlabel(xlabel, fontsize=10.5, fontweight="bold", color="#111827")
+    ax.set_ylabel(ylabel, fontsize=10.5, fontweight="bold", color="#111827")
 
 
 def generate_dataset_distributions():
-    """Empirical NER entity spans & SPC pair distributions read directly from JSON splits."""
+    """Scopus/IEEE style empirical NER entity & SPC pair distributions from JSON splits."""
+    plt.rcParams["font.family"] = "serif"
+    plt.rcParams["font.serif"] = ["Times New Roman", "Georgia", "DejaVu Serif"]
+
     ner_train = json.loads((ROOT_DIR / "dataset_train/split/NER/ner_train.json").read_text(encoding="utf-8"))
     ner_val = json.loads((ROOT_DIR / "dataset_train/split/NER/ner_val.json").read_text(encoding="utf-8"))
     spc_train = json.loads((ROOT_DIR / "dataset_train/split/SPC/spc_train_proper.json").read_text(encoding="utf-8"))
@@ -391,48 +800,29 @@ def generate_dataset_distributions():
 
     c_train = Counter(t[2:] for row in ner_train for t in row["ner_tags"] if t.startswith("B-"))
     c_val = Counter(t[2:] for row in ner_val for t in row["ner_tags"] if t.startswith("B-"))
-
     entities = sorted(c_train.keys(), key=lambda k: c_train[k])
-    label_map = {
-        "DRIVER": "DRIVER",
-        "PLATE": "PLATE",
-        "PHONE": "PHONE",
-        "TIME": "TIME",
-        "DESTINATION": "DESTINATION",
-        "RO_DATE": "RO_DATE",
-        "UNIT_QTY": "UNIT_QTY",
-        "UNIT_TYPE": "UNIT_TYPE",
-        "ORIGIN": "ORIGIN",
-        "LOAD_DATE": "LOAD_DATE",
-    }
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.8))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.5))
     fig.patch.set_facecolor("white")
 
-    # Panel 1: NER Entity Spans
     y = np.arange(len(entities))
-    h = 0.38
+    h = 0.37
     tr_vals = [c_train[e] for e in entities]
     va_vals = [c_val[e] for e in entities]
 
-    ax1.barh(y + h / 2, tr_vals, height=h, color=NAVY_MID, label=f"Train ({len(ner_train)} teks)")
-    ax1.barh(y - h / 2, va_vals, height=h, color=TEAL, label=f"Val ({len(ner_val)} teks)")
+    ax1.barh(y + h / 2, tr_vals, height=h, color="#16365D", edgecolor="#111827", linewidth=0.8, label=f"Train ({len(ner_train)} teks)")
+    ax1.barh(y - h / 2, va_vals, height=h, color="#E2E8F0", edgecolor="#111827", linewidth=0.8, hatch="///", label=f"Validation ({len(ner_val)} teks)")
+    _style_academic_ax(ax1, "(a) Distribusi Span Entitas NER (Proper Split)", "Jumlah Kemunculan Span (Tag B-*)", "")
     ax1.set_yticks(y)
-    ax1.set_yticklabels([label_map.get(e, e) for e in entities], fontsize=9, fontweight="bold", color=NAVY)
-    ax1.set_xlabel("Jumlah Kemunculan Span Entitas (Tag B-*)", fontsize=9.5, fontweight="bold", color=NAVY)
-    ax1.set_title("Distribusi Aktual Entitas NER (Proper Split)", fontsize=11, fontweight="bold", color=NAVY, pad=10)
+    ax1.set_yticklabels(entities, fontsize=9.2, fontweight="bold")
     ax1.set_xlim(0, max(tr_vals) * 1.18)
-    ax1.grid(axis="x", linestyle="--", alpha=0.45)
-    ax1.set_axisbelow(True)
-    ax1.spines["top"].set_visible(False)
-    ax1.spines["right"].set_visible(False)
-    ax1.legend(loc="lower right", frameon=True, fontsize=8.8)
+    leg1 = ax1.legend(loc="lower right", frameon=True, fontsize=9.2, facecolor="white", framealpha=1)
+    leg1.get_frame().set_edgecolor("#111827")
 
     for idx, (tv, vv) in enumerate(zip(tr_vals, va_vals)):
-        ax1.text(tv + 40, idx + h / 2, f"{tv:,}", va="center", fontsize=8, fontweight="bold", color=NAVY_MID)
-        ax1.text(vv + 40, idx - h / 2, f"{vv:,}", va="center", fontsize=8, fontweight="bold", color=TEAL)
+        ax1.text(tv + 45, idx + h / 2, f"{tv:,}", va="center", fontsize=8.5, fontweight="bold", color="#16365D")
+        ax1.text(vv + 45, idx - h / 2, f"{vv:,}", va="center", fontsize=8.5, color="#334155")
 
-    # Panel 2: SPC Pair Kind Composition
     kinds = ["positive_original", "positive_synthetic", "negative_hard", "negative_random"]
     kind_labels = ["Pos Original\n(MATCH)", "Pos Synthetic\n(MATCH)", "Hard Negative\n(NO_MATCH)", "Random Neg\n(NO_MATCH)"]
     sc_train = Counter(x["pair_kind"] for x in spc_train)
@@ -443,38 +833,25 @@ def generate_dataset_distributions():
     s_tr = [sc_train[k] for k in kinds]
     s_va = [sc_val[k] for k in kinds]
 
-    b1 = ax2.bar(x - w / 2, s_tr, width=w, color=NAVY_MID, label=f"Train ({len(spc_train):,} pairs)")
-    b2 = ax2.bar(x + w / 2, s_va, width=w, color=TEAL, label=f"Val ({len(spc_val):,} pairs)")
+    b1 = ax2.bar(x - w / 2, s_tr, width=w, color="#16365D", edgecolor="#111827", linewidth=0.8, label=f"Train ({len(spc_train):,} pasang)")
+    b2 = ax2.bar(x + w / 2, s_va, width=w, color="#E2E8F0", edgecolor="#111827", linewidth=0.8, hatch="///", label=f"Validation ({len(spc_val):,} pasang)")
+    _style_academic_ax(ax2, "(b) Komposisi Pasangan SPC (MATCH 33.7% : NO_MATCH 66.3%)", "", "Jumlah Pasangan Teks")
     ax2.set_xticks(x)
-    ax2.set_xticklabels(kind_labels, fontsize=8.8, fontweight="bold", color=NAVY)
-    ax2.set_ylabel("Jumlah Pasangan Teks", fontsize=9.5, fontweight="bold", color=NAVY)
-    ax2.set_title("Komposisi Aktual Dataset SPC (MATCH 33.7% vs NO_MATCH 66.3%)", fontsize=11, fontweight="bold", color=NAVY, pad=10)
+    ax2.set_xticklabels(kind_labels, fontsize=9, fontweight="bold")
     ax2.set_ylim(0, max(s_tr) * 1.18)
-    ax2.grid(axis="y", linestyle="--", alpha=0.45)
-    ax2.set_axisbelow(True)
-    ax2.spines["top"].set_visible(False)
-    ax2.spines["right"].set_visible(False)
-    ax2.legend(loc="upper left", frameon=True, fontsize=8.8)
+    leg2 = ax2.legend(loc="upper left", frameon=True, fontsize=9.2, facecolor="white", framealpha=1)
+    leg2.get_frame().set_edgecolor("#111827")
 
     for bar in list(b1) + list(b2):
         val = bar.get_height()
         ax2.text(
-            bar.get_x() + bar.get_width() / 2,
-            val + 80,
-            f"{val:,}",
-            ha="center",
-            va="bottom",
-            fontsize=8,
-            fontweight="bold",
-            color=NAVY,
+            bar.get_x() + bar.get_width() / 2, val + 80, f"{val:,}",
+            ha="center", va="bottom", fontsize=8.5, fontweight="bold", color="#111827",
         )
 
     fig.suptitle(
-        "Audit Empiris Distribusi Dataset Proper Split (Dibaca Langsung dari JSON Split)",
-        fontsize=12.5,
-        fontweight="bold",
-        color=NAVY,
-        y=1.02,
+        "Distribusi Empiris Dataset Proper Split (Sumber: JSON Split Aktual)",
+        fontsize=13, fontweight="bold", color="#111827", y=1.01,
     )
     plt.tight_layout()
     out_path = GAMBAR_DIR / "dataset_distributions.png"
@@ -496,117 +873,96 @@ def _extract_series(trainer_state_path: Path):
 
 
 def generate_training_loss_and_checkpoints():
-    """Actual train/val loss curves and checkpoint F1 scores from trainer_state.json."""
+    """Scopus/IEEE style actual train/val loss curves and checkpoint F1 scores from trainer_state.json."""
+    plt.rcParams["font.family"] = "serif"
+    plt.rcParams["font.serif"] = ["Times New Roman", "Georgia", "DejaVu Serif"]
+
     ner_200 = _extract_series(ROOT_DIR / "models/indobert_NER_200/checkpoint-100/trainer_state.json")
     ner_prop = _extract_series(ROOT_DIR / "models/indobert_NER_proper_split/checkpoint-500/trainer_state.json")
     spc_15k = _extract_series(ROOT_DIR / "models/indobenchmark/indobert-base-p2_15k/checkpoint-7500/trainer_state.json")
     spc_prop = _extract_series(ROOT_DIR / "models/indobert_spc_proper_split/checkpoint-5940/trainer_state.json")
 
-    fig, axes = plt.subplots(2, 2, figsize=(14, 8.8))
+    fig, axes = plt.subplots(2, 2, figsize=(13.5, 8.6))
     fig.patch.set_facecolor("white")
 
-    # 1. NER Loss
+    # (a) NER Loss
     ax = axes[0, 0]
-    ax.plot(ner_200[1], ner_200[2], color=CORAL, linestyle=":", linewidth=1.6, alpha=0.85, label="NER 200 Train Loss")
-    ax.plot(ner_200[3], ner_200[4], color=CORAL, marker="o", linewidth=2.0, label="NER 200 Val Loss (0.0445)")
-    ax.plot(ner_prop[1], ner_prop[2], color=BLUE, linestyle="--", linewidth=1.4, alpha=0.8, label="NER Proper Train Loss")
-    ax.plot(ner_prop[3], ner_prop[4], color=NAVY, marker="s", linewidth=2.2, label="NER Proper Val Loss (0.0012)")
-    ax.set_title("NER: Training vs Validation Loss (5 Epoch)", fontsize=10.8, fontweight="bold", color=NAVY)
-    ax.set_xlabel("Epoch", fontsize=9.2, fontweight="bold")
-    ax.set_ylabel("Cross-Entropy Loss", fontsize=9.2, fontweight="bold")
+    ax.plot(ner_200[1], ner_200[2], color="#B91C1C", linestyle=":", lw=1.6, label="NER 200 Train Loss")
+    ax.plot(ner_200[3], ner_200[4], color="#B91C1C", marker="o", lw=2.0, label="NER 200 Val Loss (0.0445)")
+    ax.plot(ner_prop[1], ner_prop[2], color="#5B84B1", linestyle="--", lw=1.5, label="NER Proper Train Loss")
+    ax.plot(ner_prop[3], ner_prop[4], color="#16365D", marker="s", lw=2.2, label="NER Proper Val Loss (0.0012)")
+    _style_academic_ax(ax, "(a) Model NER: Kurva Training vs Validation Loss", "Epoch", "Cross-Entropy Loss")
     ax.set_xticks([1, 2, 3, 4, 5])
-    ax.grid(True, linestyle="--", alpha=0.45)
-    ax.legend(fontsize=8.2, frameon=True, loc="upper right")
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
+    ax.yaxis.set_minor_locator(AutoMinorLocator(2))
+    leg = ax.legend(fontsize=8.6, frameon=True, loc="upper right", facecolor="white", framealpha=1)
+    leg.get_frame().set_edgecolor("#111827")
 
-    # 2. SPC Loss
+    # (b) SPC Loss
     ax = axes[0, 1]
-    # Smooth SPC noisy step train loss with rolling mean for readability while keeping exact eval points
     win = 15
-    spc_prop_smooth = np.convolve(spc_prop[2], np.ones(win) / win, mode="valid")
-    spc_prop_ep_sm = spc_prop[1][win - 1 :]
-    spc_15k_smooth = np.convolve(spc_15k[2], np.ones(win) / win, mode="valid")
-    spc_15k_ep_sm = spc_15k[1][win - 1 :]
+    spc_prop_sm = np.convolve(spc_prop[2], np.ones(win) / win, mode="valid")
+    spc_prop_ep = spc_prop[1][win - 1 :]
+    spc_15k_sm = np.convolve(spc_15k[2], np.ones(win) / win, mode="valid")
+    spc_15k_ep = spc_15k[1][win - 1 :]
 
-    ax.plot(spc_15k_ep_sm, spc_15k_smooth, color=CORAL, linestyle=":", linewidth=1.5, alpha=0.85, label="SPC Legacy 15k Train Loss (MA)")
-    ax.plot(spc_15k[3], spc_15k[4], color=CORAL, marker="o", linewidth=2.0, label="SPC Legacy 15k Val Loss (overfit -> 0.401)")
-    ax.plot(spc_prop_ep_sm, spc_prop_smooth, color=TEAL, linestyle="--", linewidth=1.5, alpha=0.85, label="SPC Proper Train Loss (MA)")
-    ax.plot(spc_prop[3], spc_prop[4], color=NAVY, marker="s", linewidth=2.2, label="SPC Proper Val Loss (0.0032)")
-    ax.set_title("SPC: Training vs Validation Loss (4-5 Epoch)", fontsize=10.8, fontweight="bold", color=NAVY)
-    ax.set_xlabel("Epoch", fontsize=9.2, fontweight="bold")
-    ax.set_ylabel("Cross-Entropy Loss", fontsize=9.2, fontweight="bold")
+    ax.plot(spc_15k_ep, spc_15k_sm, color="#B91C1C", linestyle=":", lw=1.5, label="SPC Legacy 15k Train Loss (MA)")
+    ax.plot(spc_15k[3], spc_15k[4], color="#B91C1C", marker="o", lw=2.0, label="SPC Legacy 15k Val Loss (overfit -> 0.401)")
+    ax.plot(spc_prop_ep, spc_prop_sm, color="#5B84B1", linestyle="--", lw=1.5, label="SPC Proper Train Loss (MA)")
+    ax.plot(spc_prop[3], spc_prop[4], color="#16365D", marker="s", lw=2.2, label="SPC Proper Val Loss (0.0032)")
+    _style_academic_ax(ax, "(b) Model SPC: Kurva Training vs Validation Loss", "Epoch", "Cross-Entropy Loss")
     ax.set_xticks([1, 2, 3, 4, 5])
-    ax.grid(True, linestyle="--", alpha=0.45)
-    ax.legend(fontsize=8.2, frameon=True, loc="upper right")
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
+    ax.yaxis.set_minor_locator(AutoMinorLocator(2))
+    leg = ax.legend(fontsize=8.6, frameon=True, loc="upper right", facecolor="white", framealpha=1)
+    leg.get_frame().set_edgecolor("#111827")
 
-    # 3. NER F1 & Best Checkpoint
+    # (c) NER F1
     ax = axes[1, 0]
     f1_200 = [v * 100 for v in ner_200[5]]
     f1_prop = [v * 100 for v in ner_prop[5]]
-    ax.plot(ner_200[3], f1_200, color=CORAL, marker="o", linewidth=2.0, label="NER 200 Baseline (Final 97.81%)")
-    ax.plot(ner_prop[3], f1_prop, color=BLUE, marker="s", linewidth=2.3, label="NER Proper Split (Final 99.88%)")
-    best_ep = ner_prop[3][-1]
-    best_val = f1_prop[-1]
-    ax.scatter([best_ep], [best_val], s=180, color=AMBER, marker="*", zorder=6, label="Best Ckpt: Step 500 (Ep 5.0)")
+    ax.plot(ner_200[3], f1_200, color="#B91C1C", marker="o", lw=2.0, label="NER 200 Baseline (Final 97.81%)")
+    ax.plot(ner_prop[3], f1_prop, color="#16365D", marker="s", lw=2.2, label="NER Proper Split (Final 99.88%)")
+    best_ep, best_val = ner_prop[3][-1], f1_prop[-1]
+    ax.scatter([best_ep], [best_val], s=190, color="#D97706", edgecolor="#111827", linewidth=0.8, marker="*", zorder=6, label="Best Ckpt: Step 500 (Ep 5.0)")
     ax.annotate(
         f"Best: {best_val:.2f}%\n(Step 500)",
-        xy=(best_ep, best_val),
-        xytext=(best_ep - 1.1, best_val - 12),
-        fontsize=8.5,
-        fontweight="bold",
-        color=NAVY,
-        arrowprops=dict(arrowstyle="->", color=AMBER, lw=1.4),
-        bbox=dict(boxstyle="round,pad=0.25", fc="#FEF3C7", ec=AMBER),
+        xy=(best_ep, best_val), xytext=(best_ep - 1.15, best_val - 12),
+        fontsize=8.8, fontweight="bold", color="#111827",
+        arrowprops=dict(arrowstyle="->", color="#111827", lw=1.2),
+        bbox=dict(boxstyle="square,pad=0.3", fc="#FFFBEB", ec="#111827", lw=0.9),
     )
-    ax.set_title("NER: Validation Seqeval F1-Score per Epoch", fontsize=10.8, fontweight="bold", color=NAVY)
-    ax.set_xlabel("Epoch", fontsize=9.2, fontweight="bold")
-    ax.set_ylabel("F1-Score (%)", fontsize=9.2, fontweight="bold")
+    _style_academic_ax(ax, "(c) Model NER: Validation Seqeval F1-Score per Epoch", "Epoch", "F1-Score (%)")
     ax.set_xticks([1, 2, 3, 4, 5])
     ax.set_ylim(40, 104)
-    ax.grid(True, linestyle="--", alpha=0.45)
-    ax.legend(fontsize=8.2, frameon=True, loc="lower right")
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
+    ax.yaxis.set_minor_locator(AutoMinorLocator(2))
+    leg = ax.legend(fontsize=8.6, frameon=True, loc="lower right", facecolor="white", framealpha=1)
+    leg.get_frame().set_edgecolor("#111827")
 
-    # 4. SPC F1_match & Best Checkpoint
+    # (d) SPC F1_match
     ax = axes[1, 1]
     sf1_15k = [v * 100 for v in spc_15k[5]]
     sf1_prop = [v * 100 for v in spc_prop[5]]
-    ax.plot(spc_15k[3], sf1_15k, color=CORAL, marker="o", linewidth=2.0, label="SPC Legacy 15k (Best 91.58%)")
-    ax.plot(spc_prop[3], sf1_prop, color=TEAL, marker="s", linewidth=2.3, label="SPC Proper Split (Best 99.95%)")
+    ax.plot(spc_15k[3], sf1_15k, color="#B91C1C", marker="o", lw=2.0, label="SPC Legacy 15k (Best 91.58%)")
+    ax.plot(spc_prop[3], sf1_prop, color="#16365D", marker="s", lw=2.2, label="SPC Proper Split (Best 99.95%)")
     best_idx = int(np.argmax(sf1_prop))
-    s_best_ep = spc_prop[3][best_idx]
-    s_best_val = sf1_prop[best_idx]
-    ax.scatter([s_best_ep], [s_best_val], s=180, color=AMBER, marker="*", zorder=6, label="Best Ckpt: Step 4455 (Ep 3.0)")
+    s_best_ep, s_best_val = spc_prop[3][best_idx], sf1_prop[best_idx]
+    ax.scatter([s_best_ep], [s_best_val], s=190, color="#D97706", edgecolor="#111827", linewidth=0.8, marker="*", zorder=6, label="Best Ckpt: Step 4455 (Ep 3.0)")
     ax.annotate(
         f"Best: {s_best_val:.2f}%\n(Step 4455)",
-        xy=(s_best_ep, s_best_val),
-        xytext=(s_best_ep - 0.9, s_best_val - 7.5),
-        fontsize=8.5,
-        fontweight="bold",
-        color=NAVY,
-        arrowprops=dict(arrowstyle="->", color=AMBER, lw=1.4),
-        bbox=dict(boxstyle="round,pad=0.25", fc="#FEF3C7", ec=AMBER),
+        xy=(s_best_ep, s_best_val), xytext=(s_best_ep - 0.95, s_best_val - 7.5),
+        fontsize=8.8, fontweight="bold", color="#111827",
+        arrowprops=dict(arrowstyle="->", color="#111827", lw=1.2),
+        bbox=dict(boxstyle="square,pad=0.3", fc="#FFFBEB", ec="#111827", lw=0.9),
     )
-    ax.set_title("SPC: Validation F1-Match per Epoch", fontsize=10.8, fontweight="bold", color=NAVY)
-    ax.set_xlabel("Epoch", fontsize=9.2, fontweight="bold")
-    ax.set_ylabel("F1-Match (%)", fontsize=9.2, fontweight="bold")
+    _style_academic_ax(ax, "(d) Model SPC: Validation F1-Match per Epoch", "Epoch", "F1-Match (%)")
     ax.set_xticks([1, 2, 3, 4, 5])
     ax.set_ylim(75, 103)
-    ax.grid(True, linestyle="--", alpha=0.45)
-    ax.legend(fontsize=8.2, frameon=True, loc="lower right")
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
+    ax.yaxis.set_minor_locator(AutoMinorLocator(2))
+    leg = ax.legend(fontsize=8.6, frameon=True, loc="lower right", facecolor="white", framealpha=1)
+    leg.get_frame().set_edgecolor("#111827")
 
     fig.suptitle(
         "Kurva Pelatihan & Pemilihan Checkpoint Terbaik (Sumber: models/*/trainer_state.json Aktual)",
-        fontsize=12.5,
-        fontweight="bold",
-        color=NAVY,
-        y=1.01,
+        fontsize=13, fontweight="bold", color="#111827", y=1.01,
     )
     plt.tight_layout()
     out_path = GAMBAR_DIR / "training_loss_and_checkpoints.png"
@@ -615,342 +971,9 @@ def generate_training_loss_and_checkpoints():
     print(f"Saved {out_path}")
 
 
-def _render_order_table(
-    ax,
-    x: float,
-    y_top: float,
-    w: float,
-    row_h: float,
-    headers: list[str],
-    col_widths: list[float],
-    rows: list[list[str]],
-    status_col: int = -1,
-    font_size: float = 7.4,
-):
-    """Draw a crisp structured table on an axis using normalized coordinates."""
-    # Header row
-    cur_x = x
-    for col_idx, (hdr, cw) in enumerate(zip(headers, col_widths)):
-        cell = mpatches.Rectangle((cur_x, y_top - row_h), cw, row_h, facecolor=NAVY, edgecolor="#94A3B8", linewidth=0.7, zorder=4)
-        ax.add_patch(cell)
-        ax.text(
-            cur_x + cw / 2,
-            y_top - row_h / 2,
-            hdr,
-            ha="center",
-            va="center",
-            fontsize=font_size,
-            fontweight="bold",
-            color="white",
-            zorder=5,
-        )
-        cur_x += cw
-
-    # Body rows
-    for r_idx, row in enumerate(rows):
-        ry = y_top - (r_idx + 2) * row_h
-        status_val = row[status_col] if 0 <= status_col < len(row) else ""
-        if "BARU" in status_val:
-            row_bg = "#DCFCE7"
-            status_fg = "#166534"
-        elif "KOSONG" in status_val:
-            row_bg = "#FEF9C3"
-            status_fg = "#92400E"
-        else:
-            row_bg = "#F8FAFC" if r_idx % 2 == 0 else "#FFFFFF"
-            status_fg = "#0F172A"
-
-        cur_x = x
-        for c_idx, (val, cw) in enumerate(zip(row, col_widths)):
-            cell_bg = row_bg
-            fg = status_fg if c_idx == status_col else NAVY
-            fw = "bold" if c_idx == status_col else "normal"
-            cell = mpatches.Rectangle((cur_x, ry), cw, row_h, facecolor=cell_bg, edgecolor="#CBD5E1", linewidth=0.6, zorder=4)
-            ax.add_patch(cell)
-            ax.text(
-                cur_x + cw / 2,
-                ry + row_h / 2,
-                val,
-                ha="center",
-                va="center",
-                fontsize=font_size - 0.3,
-                fontweight=fw,
-                color=fg,
-                zorder=5,
-            )
-            cur_x += cw
-
-
-def generate_demo_stage1_ner():
-    """Visual proof of Model 1 (IndoBERT NER): full pasted raw chat -> structured table."""
-    ner_path = ROOT_DIR / "tmp/analytics_state/latest_ner_eval.json"
-    if not ner_path.exists():
-        print("latest_ner_eval.json not found; skipping Stage 1 demo.")
-        return
-
-    ner_data = json.loads(ner_path.read_text(encoding="utf-8-sig"))
-    recs_c1 = [r for r in ner_data["records"] if r.get("_chunk") == 1]
-    recs_c2 = [r for r in ner_data["records"] if r.get("_chunk") == 2]
-    recs = recs_c1 + recs_c2
-
-    raw_paste = recs_c1[0]["_source"].strip() + "\n\n" + recs_c2[0]["_source"].strip()
-
-    fig, ax = plt.subplots(figsize=(15.5, 7.6))
-    ax.set_xlim(0, 1.0)
-    ax.set_ylim(0, 1.0)
-    ax.axis("off")
-    fig.patch.set_facecolor("white")
-
-    ax.text(
-        0.5, 0.96,
-        "Tugas Model 1 (IndoBERT NER): Ekstraksi Data Mentah WhatsApp -> Tabel Terstruktur",
-        ha="center", va="center", fontsize=13.5, fontweight="bold", color=NAVY,
-    )
-    ax.text(
-        0.5, 0.922,
-        "Input murni dari data uji (tmp/analytics_state/latest_ner_eval.json): mengatasi typo ('Loksi', 'Drivr'), kalimat noise, & ekspansi kuota unit",
-        ha="center", va="center", fontsize=9.2, color=SLATE,
-    )
-
-    # Left Card: Full Pasted Raw WhatsApp Input
-    _draw_box(
-        ax, 0.015, 0.05, 0.315, 0.82,
-        "1. Input Mentah Di-Paste User (2 Blok Order)",
-        "",
-        facecolor="#F8FAFC", edgecolor=SLATE, header_fill=SLATE, title_fs=9.5,
-    )
-    ax.text(
-        0.028, 0.795,
-        raw_paste,
-        ha="left", va="top",
-        fontsize=7.6,
-        family="monospace",
-        color=NAVY,
-        linespacing=1.42,
-        zorder=5,
-    )
-
-    # Middle Badge Arrow: Model 1
-    _arrow(ax, 0.335, 0.46, 0.425, 0.46, color=BLUE, lw=2.4)
-    ax.text(
-        0.38, 0.56,
-        "MODEL 1\nIndoBERT NER\n+ BIO Post-Proc\n\nChunk #1: 24.4 ms\nChunk #2: 17.5 ms",
-        ha="center", va="center",
-        fontsize=8.0, fontweight="bold", color=BLUE,
-        bbox=dict(boxstyle="round,pad=0.35", fc="#EFF6FF", ec=BLUE, lw=1.3),
-        zorder=6,
-    )
-
-    # Right Card: Structured Table Output (12 rows)
-    _draw_box(
-        ax, 0.43, 0.05, 0.555, 0.82,
-        "2. Hasil Ekstraksi Terstruktur di Sistem (12 Baris dari 5 + 7 Unit)",
-        "",
-        facecolor="#FFFFFF", edgecolor=BLUE, header_fill=BLUE, title_fs=9.5,
-    )
-
-    headers = ["No", "Tgl RO", "Muat", "Pickup", "Tujuan", "No. Plat", "Truk", "Driver", "Kontak", "Status"]
-    col_widths = [0.026, 0.068, 0.038, 0.068, 0.072, 0.064, 0.036, 0.058, 0.066, 0.044]
-    # Scale col_widths cleanly to 0.535
-    total_cw = sum(col_widths)
-    col_widths = [cw * (0.535 / total_cw) for cw in col_widths]
-
-    table_rows = []
-    for r in recs:
-        drv = str(r.get("Driver", "") or "-")
-        status = "TERISI" if drv != "-" else "KOSONG"
-        pickup = str(r.get("Pickup", "") or "-")
-        if len(pickup) > 10:
-            pickup = pickup[:9] + "."
-        table_rows.append([
-            str(r.get("No.", "")),
-            str(r.get("Tgl RO", "") or "-"),
-            str(r.get("Tgl Muat", "") or "-"),
-            pickup,
-            str(r.get("Tujuan", "") or "-"),
-            str(r.get("No. Plat", "") or "-"),
-            str(r.get("Type Truck", "") or "-"),
-            drv,
-            str(r.get("Kontak Driver", "") or "-"),
-            status,
-        ])
-
-    _render_order_table(
-        ax,
-        x=0.44,
-        y_top=0.80,
-        w=0.535,
-        row_h=0.053,
-        headers=headers,
-        col_widths=col_widths,
-        rows=table_rows,
-        status_col=9,
-        font_size=7.3,
-    )
-
-    ax.text(
-        0.708, 0.075,
-        "Kuota 5 UNIT & 7 UNIT otomatis diekspansi -> unit belum terisi ditandai KOSONG untuk diisi Model 2",
-        ha="center", va="center", fontsize=7.8, fontweight="bold", color=SLATE, zorder=5,
-    )
-
-    out_path = GAMBAR_DIR / "demo_stage1_ner_extraction.png"
-    fig.savefig(out_path, dpi=300, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    print(f"Saved {out_path}")
-
-
-def generate_demo_stage2_spc():
-    """Visual proof of Model 2 (IndoBERT SPC): open order + follow-up chat -> merged table."""
-    s2_path = ROOT_DIR / "tmp/analytics_state/latest_stage2_match.json"
-    if not s2_path.exists():
-        print("latest_stage2_match.json not found; skipping Stage 2 demo.")
-        return
-
-    s2_data = json.loads(s2_path.read_text(encoding="utf-8-sig"))
-    rec = [x for x in s2_data["rows"] if x.get("predicted_label") == "MATCH"][0]
-
-    incoming_raw = str(rec["incoming_text"]).strip()
-    p_match = float(rec["p_match"])
-    cand_rows = rec["candidate_source_rows"]
-    after_rows = rec["after_rows"]
-
-    fig, ax = plt.subplots(figsize=(15.5, 8.2))
-    ax.set_xlim(0, 1.0)
-    ax.set_ylim(0, 1.0)
-    ax.axis("off")
-    fig.patch.set_facecolor("white")
-
-    ax.text(
-        0.5, 0.96,
-        "Tugas Model 2 (IndoBERT SPC): Rekonsiliasi Pesan Susulan ke Order Induk",
-        ha="center", va="center", fontsize=13.5, fontweight="bold", color=NAVY,
-    )
-    ax.text(
-        0.5, 0.924,
-        "Contoh nyata dari data uji sistem (tmp/analytics_state/latest_stage2_match.json): mencocokkan pesan susulan & mengisi slot kosong",
-        ha="center", va="center", fontsize=9.2, color=SLATE,
-    )
-
-    # Top-Left: Open Order Induk (Before Merge)
-    _draw_box(
-        ax, 0.015, 0.59, 0.44, 0.29,
-        "1A. Order Induk Terbuka di DB (Before Merge: 1/5 Terisi)",
-        "",
-        facecolor="#FFFFFF", edgecolor=AMBER, header_fill=NAVY_MID, title_fs=9.1,
-    )
-    hdrs = ["No", "Tgl RO", "Muat", "Pickup", "Tujuan", "No. Plat", "Driver", "Status"]
-    cw_left = [0.025, 0.068, 0.036, 0.056, 0.068, 0.062, 0.052, 0.053]
-    tot_l = sum(cw_left)
-    cw_left = [c * (0.42 / tot_l) for c in cw_left]
-
-    before_tbl = []
-    for r in cand_rows:
-        before_tbl.append([
-            str(r.get("No.", "")),
-            str(r.get("Tgl RO", "") or "-"),
-            str(r.get("Tgl Muat", "") or "-"),
-            str(r.get("Pickup", "") or "-"),
-            str(r.get("Tujuan", "") or "-"),
-            str(r.get("No. Plat", "") or "-"),
-            str(r.get("Driver", "") or "-"),
-            "KOSONG" if "KOSONG" in str(r.get("Status", "")) else "TERISI",
-        ])
-    _render_order_table(ax, 0.025, 0.815, 0.42, 0.034, hdrs, cw_left, before_tbl, status_col=7, font_size=7.0)
-
-    # Bottom-Left: Full Incoming Follow-Up Chat (split cleanly into 2 columns inside box)
-    _draw_box(
-        ax, 0.015, 0.04, 0.44, 0.52,
-        "1B. Pesan Susulan Mentah Masuk (Full Text Di-Paste)",
-        "",
-        facecolor="#F8FAFC", edgecolor=SLATE, header_fill=SLATE, title_fs=9.1,
-    )
-    inc_lines = incoming_raw.splitlines()
-    split_idx = next((i for i, ln in enumerate(inc_lines) if "16:00" in ln), len(inc_lines) // 2)
-    col1_txt = "\n".join(inc_lines[:split_idx])
-    col2_txt = "(lanjutan pesan yang sama...)\n\n" + "\n".join(inc_lines[split_idx:])
-    ax.text(
-        0.025, 0.495,
-        col1_txt,
-        ha="left", va="top",
-        fontsize=6.9,
-        family="monospace",
-        color=NAVY,
-        linespacing=1.32,
-        zorder=5,
-    )
-    ax.plot([0.255, 0.255], [0.065, 0.49], color="#CBD5E1", linestyle="--", lw=1.0, zorder=4)
-    ax.text(
-        0.265, 0.495,
-        col2_txt,
-        ha="left", va="top",
-        fontsize=6.9,
-        family="monospace",
-        color=NAVY,
-        linespacing=1.32,
-        zorder=5,
-    )
-
-    # Middle: Model 2 SPC Decision Arrow
-    _arrow(ax, 0.46, 0.48, 0.575, 0.48, color=TEAL, lw=2.5)
-    ax.text(
-        0.517, 0.62,
-        f"MODEL 2\nIndoBERT SPC\n(Cross-Encoder)\n\nLabel: MATCH\np_match: {p_match*100:.2f}%\n\nRule Guard:\n- 1 Duplikat (Rifai)\n  diabaikan\n- Isi 4 slot kosong",
-        ha="center", va="center",
-        fontsize=7.8, fontweight="bold", color="#065F46",
-        bbox=dict(boxstyle="round,pad=0.35", fc="#ECFDF5", ec=TEAL, lw=1.4),
-        zorder=6,
-    )
-
-    # Right: After Merge Order Table (5/5 Complete)
-    _draw_box(
-        ax, 0.58, 0.14, 0.405, 0.74,
-        "2. Hasil Rekonsiliasi di Sistem (After Merge: 5/5 Terisi)",
-        "",
-        facecolor="#FFFFFF", edgecolor=TEAL, header_fill=TEAL, title_fs=9.2,
-    )
-    cw_right = [0.024, 0.060, 0.036, 0.048, 0.058, 0.056, 0.044, 0.059]
-    tot_r = sum(cw_right)
-    cw_right = [c * (0.385 / tot_r) for c in cw_right]
-
-    after_tbl = []
-    for r in after_rows:
-        st_raw = str(r.get("Status", ""))
-        st_lbl = "BARU (MERGE)" if st_raw == "BARU" else st_raw
-        after_tbl.append([
-            str(r.get("No.", "")),
-            str(r.get("Tgl RO", "") or "-"),
-            str(r.get("Tgl Muat", "") or "-"),
-            str(r.get("Pickup", "") or "-"),
-            str(r.get("Tujuan", "") or "-"),
-            str(r.get("No. Plat", "") or "-"),
-            str(r.get("Driver", "") or "-"),
-            st_lbl,
-        ])
-    _render_order_table(ax, 0.59, 0.785, 0.385, 0.072, hdrs, cw_right, after_tbl, status_col=7, font_size=6.8)
-
-    ax.text(
-        0.782, 0.23,
-        "Action: AUTO_MERGE_DITERAPKAN\n"
-        "Baris #1 (Rifai) tetap dipertahankan sebagai data induk,\n"
-        "Baris #2-#5 (Deni, Arif, Parto, Heri) otomatis mengisi slot kosong.",
-        ha="center", va="center",
-        fontsize=8.0, fontweight="bold", color="#065F46",
-        linespacing=1.45,
-        bbox=dict(boxstyle="round,pad=0.35", fc="#F0FDF4", ec=TEAL, lw=1.0),
-        zorder=5,
-    )
-
-    out_path = GAMBAR_DIR / "demo_stage2_spc_reconciliation.png"
-    fig.savefig(out_path, dpi=300, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    print(f"Saved {out_path}")
-
-
 def extract_ui_preview():
-    """Extract clean Streamlit UI & Excel preview figure (Gambar 13) from paper docx."""
+    """Extract Streamlit UI & Excel preview figure (Gambar 13) from paper docx."""
     if not PAPER_DOCX.exists():
-        print("Paper docx not found; skipping UI preview extraction.")
         return
     with zipfile.ZipFile(PAPER_DOCX) as z:
         data = z.read("word/media/image15.png")
@@ -961,12 +984,12 @@ def extract_ui_preview():
 
 def main():
     GAMBAR_DIR.mkdir(parents=True, exist_ok=True)
-    generate_flowchart_end_to_end()
     generate_flowchart_dataset_training()
-    generate_dataset_distributions()
-    generate_training_loss_and_checkpoints()
+    generate_flowchart_end_to_end()
     generate_demo_stage1_ner()
     generate_demo_stage2_spc()
+    generate_dataset_distributions()
+    generate_training_loss_and_checkpoints()
     extract_ui_preview()
 
 
